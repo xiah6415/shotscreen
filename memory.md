@@ -170,3 +170,6 @@ Read `AGENTS.md`, this file, and `HANDOFF TO CLAUDE CODE.md` before modifying ca
 ## 2026-12-02 Release 0.4.5
 - User explicitly authorized GitHub push and distribution to other devices. Publish the macOS universal Glean-0.4.5.zip on a stable GitHub Release so existing /releases/latest clients discover it.
 - Downloaded official v0.4.3 from GitHub and confirmed its signing certificate is the same 9c2f942235ab1aaea68308cac4d4bec8a476af99 used for 0.4.5. Final zip was expanded and its strict signature validated before publication. No Windows binary is included in this macOS-only feature release.
+
+- Published stable v0.4.5 at https://github.com/xiah6415/shotscreen/releases/tag/v0.4.5, targeting code commit 08d54236abed456f90476eb73e8c5dbbdf5a9a87 on main. GitHub /releases/latest returns v0.4.5 with Glean-0.4.5.zip. GitHub asset SHA-256 matches the verified local zip: 3307d67a45b3b1fb1f2249cc539f449e926ec1973f60f981e95fbc1f50c6c211.
+- Live smoke test compiled production UpdateChecker + UpdateInstaller, fetched the public latest feed, downloaded and expanded the released zip, and verified it against the official downloaded 0.4.3 app: PASS. No other device was remotely operated; automatic prompt requires auto-check enabled, and users may choose 檢查更新… immediately. Windows build remains 0.4.3 and is explicitly excluded in release notes.
