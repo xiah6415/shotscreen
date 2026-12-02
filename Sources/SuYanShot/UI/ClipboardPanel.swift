@@ -6,7 +6,7 @@ import SwiftUI
 /// so the app you were typing in stays frontmost and receives the paste.
 @MainActor
 final class ClipboardPanelController: NSObject {
-    var onPaste: ((ClipboardItem, _ plainText: Bool) -> Void)?
+    var onPaste: ((ClipboardItem, _ mode: ClipboardPasteMode) -> Void)?
     var onAnnotate: ((ClipboardItem) -> Void)?
 
     private let store: ClipboardStore
@@ -39,7 +39,7 @@ final class ClipboardPanelController: NSObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: ClipboardPanelView(
             store: store, model: model,
-            onPaste: { [weak self] item, plain in self?.paste(item, plainText: plain) },
+            onPaste: { [weak self] item, mode in self?.paste(item, mode: mode) },
             onAnnotate: { [weak self] item in self?.close(); self?.onAnnotate?(item) }
         ))
         panel.alphaValue = 0
@@ -75,9 +75,9 @@ final class ClipboardPanelController: NSObject {
     private var visibleItems: [ClipboardItem] { model.filter(store.items, tags: store.tags) }
     private var selected: ClipboardItem? { visibleItems.first { $0.id == model.selectedID } ?? visibleItems.first }
 
-    private func paste(_ item: ClipboardItem, plainText: Bool) {
+    private func paste(_ item: ClipboardItem, mode: ClipboardPasteMode) {
         close()
-        onPaste?(item, plainText)
+        onPaste?(item, mode)
     }
 
     /// Arrows choose, Tab switches filters, Return pastes (⇧ for plain text), ⌘1–9 paste directly,
@@ -104,7 +104,7 @@ final class ClipboardPanelController: NSObject {
             model.selectedID = items[next].id
             return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            if let selected { paste(selected, plainText: flags.contains(.shift)) }
+            if let selected { paste(selected, mode: flags.contains(.shift) ? .plainText : .original) }
             return true
         case kVK_Delete where flags == .command, kVK_ForwardDelete where flags == .command:
             if let selected {
@@ -120,7 +120,7 @@ final class ClipboardPanelController: NSObject {
         guard flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
         if key == "p", let selected { store.togglePin(selected.id); return true }
         if let number = Int(key), (1...9).contains(number), number <= items.count {
-            paste(items[number - 1], plainText: false)
+            paste(items[number - 1], mode: .original)
             return true
         }
         return false
@@ -190,7 +190,7 @@ private final class ClipboardPanelModel: ObservableObject {
 private struct ClipboardPanelView: View {
     @ObservedObject var store: ClipboardStore
     @ObservedObject var model: ClipboardPanelModel
-    let onPaste: (ClipboardItem, Bool) -> Void
+    let onPaste: (ClipboardItem, ClipboardPasteMode) -> Void
     let onAnnotate: (ClipboardItem) -> Void
     private enum Field { case search, tag }
     @FocusState private var focus: Field?
@@ -228,7 +228,7 @@ private struct ClipboardPanelView: View {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 ClipboardCard(item: item, store: store, index: index, isSelected: item.id == (model.selectedID ?? items.first?.id))
                                     .id(item.id)
-                                    .onTapGesture(count: 2) { onPaste(item, false) }
+                                    .onTapGesture(count: 2) { onPaste(item, .original) }
                                     .onTapGesture { model.selectedID = item.id }
                                     .contextMenu { cardMenu(item) }
                             }
@@ -333,8 +333,13 @@ private struct ClipboardPanelView: View {
     }
 
     @ViewBuilder private func cardMenu(_ item: ClipboardItem) -> some View {
-        Button("貼上") { onPaste(item, false) }
-        if item.kind == .richText { Button("貼上為純文字") { onPaste(item, true) } }
+        Button("貼上") { onPaste(item, .original) }
+        if item.kind == .richText { Button("貼上為純文字") { onPaste(item, .plainText) } }
+        if item.kind == .image || Paster.canPasteAsImage(item) {
+            Button("自適應貼上") { onPaste(item, .adaptive) }
+        }
+        if item.kind == .image { Button("貼上為檔案") { onPaste(item, .file) } }
+        if Paster.canPasteAsImage(item) { Button("貼上為圖片") { onPaste(item, .image) } }
         if item.kind == .image { Button("標註") { onAnnotate(item) } }
         Button(item.pinned ? "移出常用" : "加入常用") { store.togglePin(item.id) }
         Menu("標籤") {

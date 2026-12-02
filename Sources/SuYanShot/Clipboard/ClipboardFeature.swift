@@ -17,7 +17,7 @@ final class ClipboardFeature {
 
     init() {
         monitor.onCapture = { [weak self] snapshot in self?.store.add(snapshot) }
-        panel.onPaste = { [weak self] item, plainText in self?.paste(item, plainText: plainText) }
+        panel.onPaste = { [weak self] item, mode in self?.paste(item, mode: mode) }
         panel.onAnnotate = { [weak self] item in
             guard let self, let data = self.store.payload(item.id, ext: "png"), let image = ClipboardImage.decode(data) else { return }
             self.onAnnotate?(image)
@@ -40,8 +40,25 @@ final class ClipboardFeature {
         if phoneShare.isEnabled, !phoneShare.auth.hasPassword { phoneShareWindow.show() }
     }
 
-    private func paste(_ item: ClipboardItem, plainText: Bool) {
-        monitor.ignore(changeCount: Paster.write(item, from: store, plainText: plainText))
+    private func paste(_ item: ClipboardItem, mode: ClipboardPasteMode) {
+        do {
+            let count: Int
+            switch mode {
+            case .original, .plainText:
+                count = Paster.write(item, from: store, plainText: mode == .plainText)
+            case .image, .file, .adaptive:
+                count = try Paster.writeConverted(item, from: store, mode: mode)
+            }
+            monitor.ignore(changeCount: count)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "無法轉換剪貼簿內容"
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "好")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            return
+        }
         store.bump(item.id)
         guard PermissionsManager.isAccessibilityTrusted else {
             // Without Accessibility it still works as "copy back"; explain once per launch.

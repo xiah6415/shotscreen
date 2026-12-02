@@ -18,15 +18,21 @@ enum ClipboardImage {
         return nil
     }
 
-    static func decode(_ data: Data) -> CGImage? { decode(CGImageSourceCreateWithData(data as CFData, nil)) }
+    static func decode(_ data: Data, fullResolution: Bool = false) -> CGImage? {
+        decode(CGImageSourceCreateWithData(data as CFData, nil), fullResolution: fullResolution)
+    }
 
-    private static func decode(_ source: CGImageSource?) -> CGImage? {
+    private static func decode(_ source: CGImageSource?, fullResolution: Bool = false) -> CGImage? {
         guard let source, CGImageSourceGetCount(source) > 0 else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 16384
+        let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 16384
+        let maximum = fullResolution ? max(width, height) : 16384
         // Apply the EXIF orientation (photos from a phone) so the editor shows the image upright.
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 16384
+            kCGImageSourceThumbnailMaxPixelSize: maximum
         ] as CFDictionary)
     }
 }
