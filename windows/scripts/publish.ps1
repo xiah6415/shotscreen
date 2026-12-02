@@ -26,13 +26,18 @@ $exe = Join-Path $dist $name
 Copy-Item (Join-Path $publishDir 'Glean.exe') $exe -Force
 
 # Updates are only accepted when they carry the same certificate as the installed app.
-$cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq 'CN=Glean Local Signing' } | Select-Object -First 1
+$pinned = (Get-Content (Join-Path $root 'windows\SIGNING_CERT_SHA1') -Raw).Trim().ToUpperInvariant()
+$cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object {
+    $_.Thumbprint -eq $pinned -and $_.HasPrivateKey
+} | Select-Object -First 1
 if ($cert) {
     $signature = Set-AuthenticodeSignature -FilePath $exe -Certificate $cert -HashAlgorithm SHA256
-    if (-not $signature.SignerCertificate) { throw "Signing failed: $($signature.StatusMessage)" }
+    if (-not $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $pinned) {
+        throw "Signing failed or the signing certificate does not match published Windows copies: $($signature.StatusMessage)"
+    }
     Write-Output "Signed with $($cert.Thumbprint)"
 } elseif ($RequireSignature) {
-    throw "No 'Glean Local Signing' certificate: run windows/scripts/make-signing-cert.ps1, or import the backed-up .pfx"
+    throw "The original Windows signing certificate ($pinned) with its private key is required. Use the original release PC or import its backed-up .pfx. Do not create a new certificate for an update."
 } else {
     Write-Warning "Not signed: this build cannot update itself or be offered as an update."
 }

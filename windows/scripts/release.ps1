@@ -42,6 +42,11 @@ try {
 
     if ($releaseExists) {
         gh release upload $tag @files --repo $repo
+        if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+        # When completing a Mac-first release, explicit notes may now describe both platforms.
+        if ($Notes) {
+            gh release edit $tag --repo $repo --notes-file (Resolve-Path $Notes)
+        }
     } else {
         $notesFile = Join-Path $root "windows\dist\notes-$version.md"
         if ($Notes) { Copy-Item $Notes $notesFile -Force }
