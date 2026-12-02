@@ -41,7 +41,7 @@ internal sealed class ClipboardPanel : Form
     private static readonly Color Muted = Color.FromArgb(152, 152, 159);
 
     private readonly ClipboardStore store;
-    private readonly Action<ClipboardItem, bool, IntPtr> paste;
+    private readonly Action<ClipboardItem, ClipboardPasteMode, IntPtr> paste;
     private readonly Action<Bitmap>? annotate;
     private readonly TextBox search;
     private readonly IntPtr previousWindow;
@@ -59,7 +59,7 @@ internal sealed class ClipboardPanel : Form
     private float CardGap => S(14);
     private float TopBarHeight => S(52);
 
-    public ClipboardPanel(ClipboardStore store, Action<ClipboardItem, bool, IntPtr> paste, Action<Bitmap>? annotate = null)
+    public ClipboardPanel(ClipboardStore store, Action<ClipboardItem, ClipboardPasteMode, IntPtr> paste, Action<Bitmap>? annotate = null)
     {
         this.store = store;
         this.paste = paste;
@@ -217,11 +217,14 @@ internal sealed class ClipboardPanel : Form
         if (Current is ClipboardItem item) Paste(item, plainText);
     }
 
-    private void Paste(ClipboardItem item, bool plainText)
+    private void Paste(ClipboardItem item, bool plainText) =>
+        Paste(item, plainText ? ClipboardPasteMode.PlainText : ClipboardPasteMode.Original);
+
+    private void Paste(ClipboardItem item, ClipboardPasteMode mode)
     {
         modalOpen = true; // closing ourselves; do not react to the deactivate that follows
         Close();
-        paste(item, plainText, previousWindow);
+        paste(item, mode, previousWindow);
     }
 
     // MARK: Mouse
@@ -271,6 +274,12 @@ internal sealed class ClipboardPanel : Form
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("貼上", null, (_, _) => Paste(item, plainText: false));
+        if (item.Kind == ClipboardKind.Image || Paster.CanPasteAsImage(item))
+            menu.Items.Add("自適應貼上", null, (_, _) => Paste(item, ClipboardPasteMode.Adaptive));
+        if (item.Kind == ClipboardKind.Image)
+            menu.Items.Add("貼上為檔案", null, (_, _) => Paste(item, ClipboardPasteMode.File));
+        if (Paster.CanPasteAsImage(item))
+            menu.Items.Add("貼上為圖片", null, (_, _) => Paste(item, ClipboardPasteMode.Image));
         if (item.Kind == ClipboardKind.Image && annotate != null) menu.Items.Add("標註", null, (_, _) => Annotate(item));
         if (item.Kind == ClipboardKind.RichText) menu.Items.Add("貼上純文字", null, (_, _) => Paste(item, plainText: true));
         menu.Items.Add(item.Pinned ? "移除常用" : "加入常用", null, (_, _) => store.TogglePin(item.Id));

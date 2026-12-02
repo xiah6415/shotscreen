@@ -288,3 +288,9 @@ WinForms on .NET 8, no NuGet packages in the app. The structure mirrors `Sources
 
 Screen recording / GIF (and its 錄影 button in All-in-One and section in the settings window), the window picker's
 dropdown list, and the ⌃⇧ shortcut preset (Windows has no conflicting system screenshot keys to warn about).
+
+## 0.4.5 clipboard image/file conversion
+
+Right-click an image history card for 貼上為檔案 or 自適應貼上; right-click a single image-file card for 貼上為圖片 or 自適應貼上. Adaptive publishes PNG, Bitmap and FileDrop on one DataObject, so the receiving app chooses its format. Original paste / Shift+Enter remain unchanged. File conversion preserves original PNG bytes; image conversion preserves resolution/alpha and applies EXIF orientation. One static image at a time, supported by Windows GDI+ codecs. Invalid/missing sources fail before changing the clipboard. Exports are separate from history, so trimming does not break a pending file paste.
+
+`ClipboardConversionTests` prepares isolated DataObjects on STA threads, without touching the system clipboard. `.github/workflows/windows-validation.yml` can run the Windows build/tests on demand. Distribution still requires the original Windows signing certificate; run `windows/scripts/release.ps1 -Yes` on the original release PC to add the signed exe and checksum to v0.4.5.

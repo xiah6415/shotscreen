@@ -1,11 +1,15 @@
 using System.Collections.Specialized;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Drawing.Imaging;
+using SuYanShot.Storage;
 
 namespace SuYanShot.ClipboardHistory;
 
 /// Puts a history entry back on the clipboard and presses Ctrl+V in the app that was in front before the panel opened.
 /// Windows needs no permission for this (macOS needs Accessibility); apps running as administrator ignore it.
+internal enum ClipboardPasteMode { Original, PlainText, Image, File, Adaptive }
+
 internal static class Paster
 {
     /// Returns the clipboard sequence number of the write, so the monitor can ignore it.
@@ -41,6 +45,102 @@ internal static class Paster
         }
         System.Windows.Forms.Clipboard.SetDataObject(data, copy: true, retryTimes: 5, retryDelay: 100);
         return ClipboardMonitor.GetClipboardSequenceNumber();
+    }
+
+    public static uint WriteConverted(ClipboardItem item, ClipboardStore store, ClipboardPasteMode mode)
+    {
+        using var transfer = PrepareConversion(item, store, mode);
+        System.Windows.Forms.Clipboard.SetDataObject(transfer.Data, copy: true, retryTimes: 5, retryDelay: 100);
+        return ClipboardMonitor.GetClipboardSequenceNumber();
+    }
+
+    public static bool CanPasteAsImage(ClipboardItem item) => item.Kind == ClipboardKind.File
+        && item.FilePaths is { Count: 1 } files && ImageExtensions.Contains(Path.GetExtension(files[0]));
+
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic" };
+
+    // Prepare every representation before writing; conversion failures leave the clipboard untouched.
+    internal static ClipboardTransfer PrepareConversion(ClipboardItem item, ClipboardStore store,
+        ClipboardPasteMode mode, string? exportDirectory = null)
+    {
+        if (mode is not (ClipboardPasteMode.Image or ClipboardPasteMode.File or ClipboardPasteMode.Adaptive))
+            throw new ArgumentException("Not a conversion mode", nameof(mode));
+        byte[] png;
+        string path;
+        if (item.Kind == ClipboardKind.Image && mode != ClipboardPasteMode.Image)
+        {
+            png = store.Payload(item.Id, "png") ?? throw new IOException("原始圖片已不存在。");
+            using var validation = DecodeImage(png);
+            var directory = Path.Combine(exportDirectory ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SuYanShot", "ClipboardExports"),
+                item.Id.ToString("N"));
+            Directory.CreateDirectory(directory);
+            path = Path.Combine(directory, ImageExporter.DefaultFilename(item.CreatedAt.LocalDateTime));
+            if (!File.Exists(path))
+            {
+                var temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+                try { File.WriteAllBytes(temporary, png); File.Move(temporary, path, overwrite: true); }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            }
+        }
+        else if (CanPasteAsImage(item) && mode != ClipboardPasteMode.File)
+        {
+            path = item.FilePaths![0];
+            using var image = DecodeImage(File.ReadAllBytes(path));
+            using var stream = new MemoryStream();
+            image.Save(stream, ImageFormat.Png);
+            png = stream.ToArray();
+        }
+        else throw new IOException("一次支援一個靜態圖片檔，請確認原始圖片仍存在且可讀取。");
+
+        return new ClipboardTransfer(png, path, mode);
+    }
+
+    private static Bitmap DecodeImage(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var source = Image.FromStream(stream, useEmbeddedColorManagement: true, validateImageData: true);
+        if (source.FrameDimensionsList.Any(id => source.GetFrameCount(new FrameDimension(id)) > 1))
+            throw new IOException("貼上為圖片一次支援一個靜態圖片檔。");
+        if (source.PropertyIdList.Contains(0x112))
+        {
+            var orientation = source.GetPropertyItem(0x112)?.Value;
+            var transform = orientation is { Length: >= 2 } ? BitConverter.ToUInt16(orientation, 0) : 1;
+            source.RotateFlip(transform switch
+            {
+                2 => RotateFlipType.RotateNoneFlipX, 3 => RotateFlipType.Rotate180FlipNone,
+                4 => RotateFlipType.Rotate180FlipX, 5 => RotateFlipType.Rotate90FlipX,
+                6 => RotateFlipType.Rotate90FlipNone, 7 => RotateFlipType.Rotate270FlipX,
+                8 => RotateFlipType.Rotate270FlipNone, _ => RotateFlipType.RotateNoneFlipNone,
+            });
+        }
+        var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+        using var graphics = Graphics.FromImage(copy);
+        graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+        graphics.DrawImage(source, new Rectangle(0, 0, copy.Width, copy.Height));
+        return copy;
+    }
+
+    internal sealed class ClipboardTransfer : IDisposable
+    {
+        public DataObject Data { get; } = new();
+        private readonly MemoryStream? pngStream;
+        private readonly Bitmap? bitmap;
+        internal ClipboardTransfer(byte[] png, string path, ClipboardPasteMode mode)
+        {
+            // Alternate formats on a single DataObject, not two attachments.
+            if (mode is ClipboardPasteMode.Image or ClipboardPasteMode.Adaptive)
+            {
+                pngStream = new MemoryStream(png);
+                bitmap = DecodeImage(png);
+                Data.SetData("PNG", false, pngStream);
+                Data.SetImage(bitmap);
+            }
+            if (mode is ClipboardPasteMode.File or ClipboardPasteMode.Adaptive)
+                Data.SetFileDropList(new StringCollection { path });
+        }
+        public void Dispose() { bitmap?.Dispose(); pngStream?.Dispose(); }
     }
 
     /// Brings back the previous window and synthesizes Ctrl+V, releasing any modifier still held from the panel's shortcut.

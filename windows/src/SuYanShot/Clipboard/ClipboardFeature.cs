@@ -80,9 +80,21 @@ internal sealed class ClipboardFeature : IDisposable
         phoneShareWindow.Activate();
     }
 
-    private void Paste(ClipboardItem item, bool plainText, IntPtr previousWindow)
+    private void Paste(ClipboardItem item, ClipboardPasteMode mode, IntPtr previousWindow)
     {
-        monitor.Ignore(Paster.Write(item, Store, plainText));
+        try
+        {
+            monitor.Ignore(mode is ClipboardPasteMode.Original or ClipboardPasteMode.PlainText
+                ? Paster.Write(item, Store, mode == ClipboardPasteMode.PlainText)
+                : Paster.WriteConverted(item, Store, mode));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+            or System.Runtime.InteropServices.ExternalException or NotSupportedException)
+        {
+            MessageBox.Show("無法轉換或寫入剪貼簿。請確認原始圖片仍存在且可讀取。\n" + ex.Message,
+                "無法轉換剪貼簿內容", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         Store.Bump(item.Id);
         // Give the panel a moment to disappear before the previous app takes focus back.
         var timer = new System.Windows.Forms.Timer { Interval = 60 };
