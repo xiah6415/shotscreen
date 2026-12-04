@@ -2,6 +2,7 @@ using SuYanShot.Annotations;
 using SuYanShot.App;
 using SuYanShot.Capture;
 using SuYanShot.ClipboardHistory;
+using SuYanShot.Recording;
 using SuYanShot.Shortcuts;
 using SuYanShot.Storage;
 using SuYanShot.UI;
@@ -99,6 +100,22 @@ public sealed class WindowSmokeTests : IDisposable
         using var share = new PhoneShare(store, _ => { }, new AppSettings { FilePath = Path.Combine(folder, "settings.json") },
             new PhoneShare.Options { Port = 0, FindNetwork = () => null, Advertise = false, AuthPath = Path.Combine(folder, "auth.json") });
         Build(new PhoneShareWindow(share));
+    });
+
+    [Fact]
+    public void RecordingBarsHudAndPreview() => OnStaThread(() =>
+    {
+        var screen = Screen.PrimaryScreen!;
+        var recording = new RecordingSettings(new AppSettings { FilePath = Path.Combine(folder, "settings.json") });
+        var region = new Rectangle(screen.Bounds.X + 200, screen.Bounds.Y + 200, 640, 360);
+        Build(new RecordingStartBar(region, screen, recording, null));
+        Build(new RecordingStartBar(null, screen, recording, "記事本"));
+        Build(new RecordingBorder(region, pending: true));
+        Build(new RecordingHud(region, screen, () => TimeSpan.FromSeconds(75), _ => { }, () => { }, () => { }));
+        Build(new RecordingHud(null, screen, () => TimeSpan.Zero, _ => { }, () => { }, () => { }));
+        Assert.Equal("01:15", RecordingHud.Format(TimeSpan.FromSeconds(75)));
+        // A missing file must not throw: the poster just stays empty.
+        Build(new RecordingPreview(Path.Combine(folder, "missing.mp4"), screen));
     });
 
     public void Dispose()

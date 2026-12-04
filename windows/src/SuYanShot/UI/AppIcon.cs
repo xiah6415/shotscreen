@@ -32,21 +32,22 @@ internal static class AppIcon
         return stream.ToArray();
     }
 
-    /// The tray icon; with <paramref name="sharing"/> a green dot shows that phones can connect (macOS adds a dot too).
-    public static Icon Tray(bool sharing)
+    /// The tray icon; with <paramref name="sharing"/> a green dot shows that phones can connect (macOS adds a dot too),
+    /// and while <paramref name="recording"/> a red dot takes its place (macOS turns the menu-bar icon red).
+    public static Icon Tray(bool sharing, bool recording = false)
     {
         var size = SystemInformation.SmallIconSize.Width;
         using var bitmap = Render(size);
-        if (sharing)
+        if (sharing || recording)
         {
             using var g = Graphics.FromImage(bitmap);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var d = Math.Max(5f, size * 0.42f);
+            var d = Math.Max(5f, size * (recording ? 0.55f : 0.42f));
             var dot = new RectangleF(size - d, size - d, d, d);
             using var ring = new SolidBrush(Color.White);
             g.FillEllipse(ring, RectangleF.Inflate(dot, 1, 1));
-            using var green = new SolidBrush(Color.FromArgb(52, 199, 89));
-            g.FillEllipse(green, dot);
+            using var fill = new SolidBrush(recording ? Color.FromArgb(255, 59, 48) : Color.FromArgb(52, 199, 89));
+            g.FillEllipse(fill, dot);
         }
         return Icon.FromHandle(bitmap.GetHicon());
     }

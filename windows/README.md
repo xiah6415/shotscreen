@@ -74,7 +74,7 @@ dotnet publish src/SuYanShot -c Release -r win-x64 --self-contained false -p:Pub
 
 | Feature | Default shortcut | macOS equivalent |
 | --- | --- | --- |
-| All-in-One: drag a region, adjust it (move, 8 handles, flips past the opposite edge), then 截圖 (Enter / double-click), 捲動截圖 (S), 視窗 or 全螢幕 from the toolbar; Esc / right-click cancels | Ctrl+Shift+5 | ⌘⇧5 |
+| All-in-One: drag a region, adjust it (move, 8 handles, flips past the opposite edge), then 截圖 (Enter / double-click), 捲動截圖 (S), 視窗 or 全螢幕 from the toolbar; 錄影 (Tab or R) switches the toolbar to 錄範圍 / 錄視窗 / 錄全螢幕; Esc / right-click cancels | Ctrl+Shift+5 | ⌘⇧5 |
 | 框選截圖: drag a region on a frozen copy of the screen; Esc / right-click cancels; size label and crosshair guides | Ctrl+Shift+1 | ⌘⇧1 |
 | 視窗截圖: hover highlights the front-most window, click captures it (even where other windows cover it); Space opens 顯示所有視窗, a full-screen grid of thumbnails of every window with search (Enter picks the first match, Esc goes back) | Ctrl+Shift+2 | ⌘⇧2 |
 | 全螢幕截圖: the monitor under the pointer | Ctrl+Shift+3 | ⌘⇧3 |
@@ -82,6 +82,7 @@ dotnet publish src/SuYanShot -c Release -r win-x64 --self-contained false -p:Pub
 | 捲動截圖: select a region, scroll down (or turn on 自動捲動); frames are stitched into one tall image. Pressing the shortcut again finishes | Ctrl+Shift+6 | ⌘⇧6 |
 | OCR: select a region; its text is recognized offline with Windows' own engine (`Windows.Media.Ocr`, Traditional Chinese first, then the user's languages) and copied; a pill near the bottom of the screen shows 辨識中… and the result. Also 辨識文字 in All-in-One (O) | Ctrl+Shift+7 | ⌘⇧7 |
 | 標註剪貼簿裡的圖片: opens the annotation editor on the image on the clipboard — copied image data, or an image file copied in Explorer | Ctrl+Shift+8 | ⌘⇧8 |
+| 錄影: select a region (All-in-One in record mode), or 視窗錄影 / 全螢幕錄影 from the tray's 錄影 menu. A bar offers 系統聲音 (all sound, or only one app's), 麥克風, 取消 / 開始錄影; then a 3-2-1 countdown, a red border and a HUD with time, pause, discard and 停止. Pressing the shortcut again, or 停止錄影 in the tray, stops. The MP4 goes to the Desktop as `Recording 2026-12-04 at 14.03.07.mp4` and a preview card offers 在檔案總管顯示, 複製檔案 and 轉成 GIF | Ctrl+Alt+R | ⌘⇧R |
 
 Every capture is copied to the clipboard (bitmap + PNG) and shown on a preview card in the bottom-right corner:
 hover for 複製 / 標註 / 儲存 / 關閉, drag it into another app to drop a `.png`, double-click (or 標註) to open the
@@ -225,6 +226,11 @@ WinForms on .NET 8, no NuGet packages in the app. The structure mirrors `Sources
 - `UI/AppIcon.cs` — the shared icon for the tray, windows and the phone's Home Screen.
 - `UI/` — preview card, countdown HUD, settings window and its shortcut recorder, clipboard panel, phone share window,
   and `QrCode.cs` (a small QR encoder, byte mode / level M, so no package is needed).
+- `Recording/` — screen recording: `ScreenRecorder` (GDI frames + audio onto one paused-aware `RecordingClock`), `FrameGrabber`,
+  `AudioCapture` (WASAPI process loopback for all sound except 拾光 or one app's tree, and the default microphone),
+  `AudioMixer`, `Mp4Writer` (H.264/AAC through `MediaStreamSource` + `MediaTranscoder`), `VideoFile` / `GifExporter` /
+  `GifWriter` (its own GIF89a encoder: the WIC GIF encoder rejects 32-bit frames), and `RecordingSettings`.
+  `UI/RecordingBars.cs` and `UI/RecordingPreview.cs` hold the start bar, border, HUD and preview card.
 - `Update/` — `UpdateChecker` (GitHub Releases feed, version compare), `UpdateInstaller` (download, checksum, signature
   checks via `WinVerifyTrust` and the signer thumbprint, swap), `UpdateController` (schedule and prompts),
   `AppInstallation` (first-run install, Start menu shortcut, post-update clean-up).
@@ -284,9 +290,15 @@ WinForms on .NET 8, no NuGet packages in the app. The structure mirrors `Sources
   Ctrl+Shift+7 for annotation (new actions go at the end of `ShortcutAction`, so they lose collisions) and OCR starts
   unassigned.
 
+- Screen recording (2026-12-04): `RecordingTests` (MP4 with and without audio decoded back upright, GIF export, mixer, clock)
+  and `LiveRecordingTests` (the real screen for the right length, pause removed, all system sound, and only the chosen app's
+  sound while another app's recording stays silent) pass on this PC; the bars, HUD and preview card were rendered and checked
+  by eye. Not yet tried: the microphone (no test device), and recording by the user. Unlike macOS, window recording records
+  the window's area of the screen (it follows the window, but whatever covers it is recorded too).
+
 ## Not yet ported
 
-Screen recording / GIF (and its 錄影 button in All-in-One and section in the settings window), the window picker's
+The window picker's
 dropdown list, and the ⌃⇧ shortcut preset (Windows has no conflicting system screenshot keys to warn about).
 
 ## 0.4.5 clipboard image/file conversion

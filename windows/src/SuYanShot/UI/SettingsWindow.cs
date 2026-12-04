@@ -1,5 +1,6 @@
 using SuYanShot.App;
 using SuYanShot.ClipboardHistory;
+using SuYanShot.Recording;
 using SuYanShot.Update;
 using SuYanShot.Shortcuts;
 
@@ -18,6 +19,7 @@ internal sealed class SettingsWindow : Form
         (ShortcutAction.Scroll, "捲動截圖"),
         (ShortcutAction.RecognizeText, "OCR"),
         (ShortcutAction.AnnotateClipboard, "標註剪貼簿裡的圖片"),
+        (ShortcutAction.Record, "錄影"),
         (ShortcutAction.Clipboard, "剪貼簿紀錄"),
     };
 
@@ -33,7 +35,7 @@ internal sealed class SettingsWindow : Form
 
     /// <param name="applyShortcuts">Registers the given shortcuts globally and returns the actions Windows refused.</param>
     public SettingsWindow(ShortcutStore store, Func<IReadOnlyDictionary<ShortcutAction, KeyShortcut>, IReadOnlySet<ShortcutAction>> applyShortcuts,
-                          ClipboardFeature clipboard, UpdateController updates)
+                          ClipboardFeature clipboard, UpdateController updates, RecordingSettings recording)
     {
         this.store = store;
         this.clipboard = clipboard;
@@ -108,6 +110,27 @@ internal sealed class SettingsWindow : Form
         clipboard.Store.Changed += UpdateClipboardInfo;
         UpdateClipboardInfo();
         clipboardInfo.Margin = new Padding(0, 6, 0, 12);
+
+        AddSpanning(layout, Heading("錄影"), row++);
+        layout.Controls.Add(new Label { Text = "畫面更新率", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 12, 6) }, 0, row);
+        var frameRate = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 0, 3) };
+        frameRate.Items.AddRange(RecordingSettings.FrameRates.Select(n => (object)$"{n} fps").ToArray());
+        frameRate.SelectedIndex = Math.Max(0, Array.IndexOf(RecordingSettings.FrameRates, recording.FrameRate));
+        frameRate.SelectedIndexChanged += (_, _) => recording.FrameRate = RecordingSettings.FrameRates[frameRate.SelectedIndex];
+        layout.Controls.Add(frameRate, 1, row++);
+        void Toggle(string text, bool value, Action<bool> set)
+        {
+            var box = new CheckBox { Text = text, AutoSize = true, Checked = value, Margin = new Padding(0, 4, 0, 4) };
+            box.CheckedChanged += (_, _) => set(box.Checked);
+            AddSpanning(layout, box, row++);
+        }
+        Toggle("開始前倒數 3 秒", recording.Countdown, v => recording.Countdown = v);
+        Toggle("錄進游標", recording.ShowsCursor, v => recording.ShowsCursor = v);
+        Toggle("錄系統聲音", recording.SystemAudio, v => recording.SystemAudio = v);
+        Toggle("錄麥克風（Windows 隱私權設定要允許桌面應用程式使用麥克風）", recording.Microphone, v => recording.Microphone = v);
+        var recordingNote = Note("影片存成 MP4 放在桌面，錄完可以在預覽卡片上轉成 GIF。視窗錄影錄的是視窗在螢幕上的位置，被其他視窗蓋住的部分也會錄進去。");
+        recordingNote.Margin = new Padding(0, 6, 0, 12);
+        AddSpanning(layout, recordingNote, row++);
 
         AddSpanning(layout, Heading("一般"), row++);
         var startAtLogin = new CheckBox { Text = "登入 Windows 時自動啟動", AutoSize = true, Checked = StartupRegistration.IsEnabled, Margin = new Padding(0, 4, 0, 4) };

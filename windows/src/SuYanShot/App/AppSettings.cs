@@ -26,6 +26,16 @@ internal sealed class AppSettings
 
     public List<NetworkIdentity> PhoneShareHomeNetworks { get; set; } = new();
 
+    // Screen recording, as on macOS.
+    public int RecordingFrameRate { get; set; } = 30;
+    public bool RecordingShowsCursor { get; set; } = true;
+    public bool RecordingSystemAudio { get; set; } = true;
+    public bool RecordingMicrophone { get; set; }
+    public bool RecordingCountdown { get; set; } = true;
+    /// Process name of the only app whose sound region / full-screen recordings keep; null = all sound.
+    public string? RecordingAudioApp { get; set; }
+    public bool RecordingWindowAudioAppOnly { get; set; } = true;
+
     public bool UpdateAutomaticallyChecks { get; set; } = true;
 
     /// The version the user chose 略過這個版本 for; automatic checks stay quiet about it.

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using SuYanShot.Capture;
 using SuYanShot.ClipboardHistory;
+using SuYanShot.Recording;
 using SuYanShot.Shortcuts;
 using SuYanShot.Storage;
 using SuYanShot.UI;
@@ -20,18 +21,29 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly ClipboardFeature clipboard;
     private readonly UpdateController updates;
     private readonly ToolStripMenuItem phoneSwitch;
+    private readonly ToolStripMenuItem stopRecordingItem;
+    private readonly RecordingSettings recordingSettings;
     private SettingsWindow? settingsWindow;
     private WelcomeWindow? welcomeWindow;
     private readonly AppSettings settings;
     private IReadOnlySet<ShortcutAction> refusedShortcuts = new HashSet<ShortcutAction>();
     private bool trayShowsSharing;
+    private bool trayShowsRecording;
+    private bool exiting;
 
     public TrayApplication()
     {
-        coordinator = new CaptureCoordinator(exporter);
+        // Loaded first: the recording settings feed the coordinator. AppSettings only reads a file, so no UI context is needed.
+        settings = AppSettings.Load();
+        recordingSettings = new RecordingSettings(settings);
+        coordinator = new CaptureCoordinator(exporter, recordingSettings);
         hotkeys.Pressed += OnHotkey;
 
         var menu = new ContextMenuStrip();
+        stopRecordingItem = Item("停止錄影", () => _ = coordinator.StopRecording());
+        stopRecordingItem.Font = new Font(stopRecordingItem.Font, FontStyle.Bold);
+        stopRecordingItem.Visible = false;
+        menu.Items.Add(stopRecordingItem);
         actionItems[ShortcutAction.AllInOne] = Item("All-in-One", () => coordinator.CaptureAllInOne());
         menu.Items.Add(actionItems[ShortcutAction.AllInOne]);
         menu.Items.Add(new ToolStripSeparator());
@@ -49,6 +61,14 @@ internal sealed class TrayApplication : ApplicationContext
             delayed.DropDownItems.Add(item);
         }
         menu.Items.Add(delayed);
+
+        // 錄影, like the macOS menu: region (the shortcut), window, and full screen.
+        var record = new ToolStripMenuItem("錄影");
+        actionItems[ShortcutAction.Record] = Item("框選範圍錄影", () => _ = coordinator.RecordRegion());
+        record.DropDownItems.Add(actionItems[ShortcutAction.Record]);
+        record.DropDownItems.Add(Item("視窗錄影", () => _ = coordinator.RecordWindow()));
+        record.DropDownItems.Add(Item("全螢幕錄影", () => _ = coordinator.RecordFullScreen()));
+        menu.Items.Add(record);
         actionItems[ShortcutAction.RecognizeText] = Item("OCR", () => coordinator.RecognizeText());
         menu.Items.Add(actionItems[ShortcutAction.RecognizeText]);
         actionItems[ShortcutAction.AnnotateClipboard] = Item("標註剪貼簿裡的圖片", () => coordinator.AnnotateClipboard());
@@ -65,12 +85,12 @@ internal sealed class TrayApplication : ApplicationContext
         menu.Items.Add(Item("檢查更新…", () => updates!.CheckNow()));
         menu.Items.Add(Item("初次設定…", OpenWelcome));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("結束拾光", ExitThread));
+        menu.Items.Add(Item("結束拾光", () => _ = Exit()));
 
         // Created after the menu, so a WinForms synchronization context exists for the clipboard and phone server.
-        settings = AppSettings.Load();
         clipboard = new ClipboardFeature(settings) { Annotate = coordinator.Annotate };
         updates = new UpdateController(settings) { CanInstallNow = () => !coordinator.IsCapturing, Exit = ExitThread };
+        coordinator.RecordingChanged += OnRecordingChanged;
 
         trayIcon = new NotifyIcon
         {
@@ -127,6 +147,7 @@ internal sealed class TrayApplication : ApplicationContext
             ShortcutAction.AnnotateClipboard => Run(coordinator.AnnotateClipboard),
             ShortcutAction.RecognizeText => coordinator.RecognizeText(),
             ShortcutAction.Clipboard => ToggleClipboard(),
+            ShortcutAction.Record => coordinator.RecordRegion(),
             _ => Task.CompletedTask,
         };
     }
@@ -160,7 +181,7 @@ internal sealed class TrayApplication : ApplicationContext
             settingsWindow.Activate();
             return;
         }
-        settingsWindow = new SettingsWindow(shortcutStore, ApplyShortcuts, clipboard, updates);
+        settingsWindow = new SettingsWindow(shortcutStore, ApplyShortcuts, clipboard, updates, recordingSettings);
         settingsWindow.FormClosed += (_, _) => settingsWindow = null;
         settingsWindow.Show();
         settingsWindow.Activate();
@@ -183,9 +204,37 @@ internal sealed class TrayApplication : ApplicationContext
         phoneSwitch.Text = share.IsEnabled && note != null ? $"手機分享（{note}）" : "手機分享";
         if (trayShowsSharing == share.IsServing) return;
         trayShowsSharing = share.IsServing;
+        RefreshTrayIcon();
+    }
+
+    /// 停止錄影 shows at the top of the menu and the tray icon gets a red dot while recording (macOS turns its icon red).
+    private void OnRecordingChanged(bool recording)
+    {
+        stopRecordingItem.Visible = recording;
+        trayIcon.Text = recording ? "拾光 — 錄影中" : "拾光";
+        if (trayShowsRecording == recording) return;
+        trayShowsRecording = recording;
+        RefreshTrayIcon();
+    }
+
+    private void RefreshTrayIcon()
+    {
         var old = trayIcon.Icon;
-        trayIcon.Icon = AppIcon.Tray(trayShowsSharing);
+        trayIcon.Icon = AppIcon.Tray(trayShowsSharing, trayShowsRecording);
         old?.Dispose();
+    }
+
+    /// 結束拾光 while recording saves the video first, so quitting never loses it.
+    private async Task Exit()
+    {
+        if (exiting) return;
+        exiting = true;
+        if (coordinator.IsRecording)
+        {
+            try { await coordinator.StopRecording(); }
+            catch { /* the coordinator already reported it */ }
+        }
+        ExitThread();
     }
 
     protected override void ExitThreadCore()

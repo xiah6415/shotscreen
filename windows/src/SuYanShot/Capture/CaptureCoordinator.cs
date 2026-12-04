@@ -1,5 +1,7 @@
 using SuYanShot.Annotations;
+using SuYanShot.Native;
 using SuYanShot.Ocr;
+using SuYanShot.Recording;
 using SuYanShot.Storage;
 using SuYanShot.UI;
 
@@ -16,12 +18,15 @@ internal sealed class CaptureCoordinator
     private readonly TextRecognitionHud textHud = new();
     private bool recognizing;
 
-    /// A selection overlay or a scroll capture is in progress (updates wait for it).
-    public bool IsCapturing => busy || scrolling != null;
+    /// A selection overlay, scroll capture or screen recording is in progress (updates wait for it).
+    public bool IsCapturing => busy || scrolling != null || IsRecording;
 
-    public CaptureCoordinator(ImageExporter exporter)
+    public RecordingSettings Recording { get; }
+
+    public CaptureCoordinator(ImageExporter exporter, RecordingSettings recording)
     {
         this.exporter = exporter;
+        Recording = recording;
     }
 
     public Task CaptureRegion() => Run(async () =>
@@ -40,21 +45,40 @@ internal sealed class CaptureCoordinator
     });
 
     /// All-in-One: adjust a region, then capture it, or switch to window / full-screen capture on the same frozen desktop.
-    public Task CaptureAllInOne() => Run(async () =>
+    /// Tab switches to 錄影, where the same region (or a window, or the screen) is recorded instead.
+    /// While recording, it stops the recording (as on macOS).
+    public Task CaptureAllInOne(bool recordMode = false)
     {
-        if (scrolling != null) { await FinishScrolling(); return null; }
-        var windows = WindowList.Snapshot();
-        using var desktop = ScreenCapture.FreezeDesktop();
-        return await AllInOneSession.Run(desktop) switch
+        if (IsRecording) return StopRecording();
+        return Run(async () =>
         {
-            AllInOneAction.Capture capture => desktop.Crop(capture.ScreenRect),
-            AllInOneAction.Scroll scroll => StartScrolling(scroll.ScreenRect),
-            AllInOneAction.RecognizeText ocr => RecognizeTextLater(desktop.Crop(ocr.ScreenRect), ocr.ScreenRect),
-            AllInOneAction.Window => await PickWindow(desktop, windows),
-            AllInOneAction.FullScreen full => desktop.Crop(full.Monitor),
-            _ => null,
-        };
-    });
+            if (scrolling != null) { await FinishScrolling(); return null; }
+            var windows = WindowList.Snapshot();
+            using var desktop = ScreenCapture.FreezeDesktop();
+            switch (await AllInOneSession.Run(desktop, recordMode))
+            {
+                case AllInOneAction.Capture capture: return desktop.Crop(capture.ScreenRect);
+                case AllInOneAction.Scroll scroll: return StartScrolling(scroll.ScreenRect);
+                case AllInOneAction.RecognizeText ocr: return RecognizeTextLater(desktop.Crop(ocr.ScreenRect), ocr.ScreenRect);
+                case AllInOneAction.Window: return await PickWindow(desktop, windows);
+                case AllInOneAction.FullScreen full: return desktop.Crop(full.Monitor);
+                case AllInOneAction.Record record:
+                    Later(() => ConfirmRecording(new RecordingTarget.Region(record.ScreenRect), record.ScreenRect, Screen.FromRectangle(record.ScreenRect)));
+                    return null;
+                case AllInOneAction.RecordWindow:
+                    Later(() => RecordPickedWindow(windows));
+                    return null;
+                case AllInOneAction.RecordFullScreen screen:
+                    Later(() => ConfirmRecording(new RecordingTarget.Screen(screen.Monitor), null, Screen.FromRectangle(screen.Monitor)));
+                    return null;
+                default: return null;
+            }
+        });
+    }
+
+    /// Runs a follow-up flow once the current overlay has finished (and released <see cref="busy"/>).
+    private static void Later(Func<Task> flow) =>
+        SynchronizationContext.Current!.Post(_ => _ = flow(), null);
 
     private static async Task<Bitmap?> PickWindow(FrozenDesktop desktop, IReadOnlyList<WindowInfo> windows)
     {
@@ -236,5 +260,155 @@ internal sealed class CaptureCoordinator
         var editor = new AnnotationEditor(image, capturedAt, exporter);
         editor.Show();
         editor.Activate();
+    }
+
+    // MARK: Recording
+
+    private ScreenRecorder? recorder;
+    private RecordingHud? recordingHud;
+    /// Between choosing what to record and the recording running (start bar, countdown, opening the encoder).
+    private bool preparingRecording;
+
+    public bool IsRecording => recorder != null || preparingRecording;
+
+    /// Called with true when a recording starts and false when it ends (the tray turns red while recording).
+    public event Action<bool>? RecordingChanged;
+
+    /// 框選範圍錄影: All-in-One in 錄影 mode. While recording, stops instead.
+    public Task RecordRegion() => CaptureAllInOne(recordMode: true);
+
+    /// Pick a window, then record it (following it as it moves). While recording, stops instead.
+    public async Task RecordWindow()
+    {
+        if (IsRecording) { await StopRecording(); return; }
+        if (busy) return;
+        await RecordPickedWindow(WindowList.Snapshot());
+    }
+
+    /// The monitor under the pointer, after the start bar. While recording, stops instead.
+    public Task RecordFullScreen()
+    {
+        if (IsRecording) return StopRecording();
+        if (busy) return Task.CompletedTask;
+        var screen = ScreenCapture.ScreenUnderCursor();
+        return ConfirmRecording(new RecordingTarget.Screen(screen.Bounds), null, screen);
+    }
+
+    private async Task RecordPickedWindow(IReadOnlyList<WindowInfo> windows)
+    {
+        if (busy || IsRecording) return;
+        busy = true;
+        IntPtr handle;
+        try
+        {
+            using var desktop = ScreenCapture.FreezeDesktop();
+            if (await SelectionSession.Run(desktop, SelectionMode.Window, windows) is not SelectionResult.Window picked) return;
+            handle = picked.Info.Handle;
+        }
+        finally
+        {
+            busy = false;
+        }
+        // The window's area of the screen is recorded, so bring it to the front.
+        NativeMethods.SetForegroundWindow(handle);
+        var bounds = NativeMethods.VisibleBounds(handle);
+        NativeMethods.GetWindowThreadProcessId(handle, out var pid);
+        string? appName = null;
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+            appName = RunningApp.DisplayName(process.ProcessName);
+        }
+        catch (ArgumentException)
+        {
+        }
+        await ConfirmRecording(new RecordingTarget.Window(handle), bounds, Screen.FromRectangle(bounds), appName ?? "這個 App");
+    }
+
+    /// Start bar → optional countdown → recording.
+    private async Task ConfirmRecording(RecordingTarget target, Rectangle? region, Screen screen, string? windowAppName = null)
+    {
+        if (IsRecording || busy) return;
+        preparingRecording = true;
+        try
+        {
+            if (!await RecordingStartBar.Ask(region, screen, Recording, windowAppName)) return;
+            if (Recording.Countdown && !await CountdownHud.Run(3)) return;
+            await BeginRecording(target, region, screen);
+        }
+        finally
+        {
+            preparingRecording = false;
+        }
+    }
+
+    private async Task BeginRecording(RecordingTarget target, Rectangle? region, Screen screen)
+    {
+        ScreenRecorder started;
+        try
+        {
+            var options = Recording.OptionsFor(target);
+            started = await ScreenRecorder.Start(target, options, exporter.RecordingPath());
+        }
+        catch (AudioUnavailableException ex)
+        {
+            MessageBox.Show(ex.Message, "拾光", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"無法開始錄影：{ex.Message}", "拾光", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        recorder = started;
+        var ui = SynchronizationContext.Current!;
+        started.Failed += error => ui.Post(_ =>
+        {
+            if (recorder != started) return;
+            _ = CancelRecording();
+            MessageBox.Show($"錄影中斷：{error.Message}", "拾光", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }, null);
+        // A window recording shows its controls without the border (the window moves).
+        recordingHud = new RecordingHud(target is RecordingTarget.Region ? region : null, screen,
+            () => started.Elapsed,
+            paused => { if (paused) started.Pause(); else started.Resume(); },
+            () => _ = StopRecording(),
+            () => _ = CancelRecording());
+        recordingHud.Show();
+        RecordingChanged?.Invoke(true);
+    }
+
+    /// Stops, saves the MP4 and shows the preview card.
+    public async Task StopRecording()
+    {
+        if (recorder is not ScreenRecorder current) return;
+        recorder = null;
+        CloseRecordingHud();
+        RecordingChanged?.Invoke(false);
+        try
+        {
+            var path = await current.Stop();
+            CompletionSound.Screenshot();
+            new RecordingPreview(path, ScreenCapture.ScreenUnderCursor()).Show();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "拾光", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private async Task CancelRecording()
+    {
+        if (recorder is not ScreenRecorder current) return;
+        recorder = null;
+        CloseRecordingHud();
+        RecordingChanged?.Invoke(false);
+        await current.Cancel();
+    }
+
+    private void CloseRecordingHud()
+    {
+        recordingHud?.Close();
+        recordingHud = null;
     }
 }

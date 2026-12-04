@@ -16,6 +16,14 @@ internal sealed class ImageExporter
     public static string DefaultFilename(DateTime date) =>
         "Screenshot " + date.ToString("yyyy-MM-dd 'at' HH.mm.ss", CultureInfo.InvariantCulture) + ".png";
 
+    /// Where a new screen recording goes: the same folder, named like screenshots ("Recording 2026-12-04 at 14.03.07.mp4").
+    public string RecordingPath(DateTime? date = null)
+    {
+        Directory.CreateDirectory(DefaultDirectory);
+        var name = DefaultFilename(date ?? DateTime.Now).Replace("Screenshot", "Recording").Replace(".png", ".mp4");
+        return UniquePath(DefaultDirectory, name);
+    }
+
     /// Writes the image and returns its path. Never overwrites: a second capture in the same second gets " (2)".
     public string ExportPng(Bitmap image, string? directory = null, DateTime? date = null)
     {

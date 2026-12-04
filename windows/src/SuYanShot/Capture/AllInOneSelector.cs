@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using SuYanShot.Native;
@@ -12,20 +12,26 @@ internal abstract record AllInOneAction
     public sealed record RecognizeText(Rectangle ScreenRect) : AllInOneAction;
     public sealed record Window : AllInOneAction;
     public sealed record FullScreen(Rectangle Monitor) : AllInOneAction;
+    public sealed record Record(Rectangle ScreenRect) : AllInOneAction;
+    public sealed record RecordWindow : AllInOneAction;
+    public sealed record RecordFullScreen(Rectangle Monitor) : AllInOneAction;
 }
 
 /// CleanShot-style All-in-One overlay, as on macOS: drag out a region, adjust it (move / 8 handles, dragging past the
 /// opposite edge flips it), then pick an action from the toolbar. Enter or double-click inside captures, Esc / right-click
 /// cancels, S starts a scroll capture of the region, O recognizes its text (OCR). Draws on the frozen desktop like the plain region selector.
-/// 錄影 joins the toolbar once recording is ported.
+/// Tab switches between 截圖 and 錄影 (R also jumps to 錄影); in 錄影 nothing records until 錄範圍 / 錄視窗 / 錄全螢幕 is chosen.
 internal sealed class AllInOneSession
 {
     private readonly List<AllInOneOverlay> overlays = new();
     private readonly TaskCompletionSource<AllInOneAction?> completion = new();
 
-    public static Task<AllInOneAction?> Run(FrozenDesktop desktop)
+    /// 錄影 mode (shared by every monitor's overlay).
+    public bool RecordMode { get; private set; }
+
+    public static Task<AllInOneAction?> Run(FrozenDesktop desktop, bool recordMode = false)
     {
-        var session = new AllInOneSession();
+        var session = new AllInOneSession { RecordMode = recordMode };
         foreach (var screen in Screen.AllScreens)
             session.overlays.Add(new AllInOneOverlay(session, desktop, screen.Bounds));
         var underMouse = session.overlays.FirstOrDefault(o => o.Monitor.Contains(Cursor.Position)) ?? session.overlays[0];
@@ -51,6 +57,12 @@ internal sealed class AllInOneSession
         owner.Activate();
     }
 
+    public void ToggleMode()
+    {
+        RecordMode = !RecordMode;
+        foreach (var overlay in overlays) overlay.Invalidate();
+    }
+
     public void Finish(AllInOneAction? action)
     {
         if (completion.Task.IsCompleted) return;
@@ -66,7 +78,7 @@ internal sealed class AllInOneOverlay : Form
 
     internal enum Grip { TopLeft, Top, TopRight, Right, BottomRight, Bottom, BottomLeft, Left }
 
-    private enum ToolbarButton { Capture, Scroll, RecognizeText, Window, FullScreen, Cancel }
+    private enum ToolbarButton { Capture, Scroll, RecognizeText, Window, FullScreen, Record, RecordWindow, RecordFullScreen, Mode, Cancel }
 
     private abstract record Drag
     {
@@ -75,15 +87,30 @@ internal sealed class AllInOneOverlay : Form
         public sealed record Resizing(Grip Grip, Rectangle Original) : Drag;
     }
 
-    private static readonly (ToolbarButton Button, string Title, string Hint)[] Buttons =
+    private static readonly (ToolbarButton Button, string Title, string Hint)[] CaptureButtons =
     {
         (ToolbarButton.Capture, "截圖", "截取選取範圍（Enter）"),
         (ToolbarButton.Scroll, "捲動截圖", "開始捲動截圖（S）"),
         (ToolbarButton.RecognizeText, "OCR", "辨識文字並複製（O）"),
         (ToolbarButton.Window, "視窗", "改選一個視窗"),
         (ToolbarButton.FullScreen, "全螢幕", "截取這個螢幕"),
+        (ToolbarButton.Mode, "錄影", "切換到錄影（Tab 或 R）"),
         (ToolbarButton.Cancel, "取消", "取消（Esc）"),
     };
+
+    private static readonly (ToolbarButton Button, string Title, string Hint)[] RecordButtons =
+    {
+        (ToolbarButton.Record, "錄範圍", "錄選取範圍（Enter 或 R）"),
+        (ToolbarButton.RecordWindow, "錄視窗", "選一個視窗來錄"),
+        (ToolbarButton.RecordFullScreen, "錄全螢幕", "錄這個螢幕"),
+        (ToolbarButton.Mode, "截圖", "切換到截圖（Tab）"),
+        (ToolbarButton.Cancel, "取消", "取消（Esc）"),
+    };
+
+    private (ToolbarButton Button, string Title, string Hint)[] Buttons => session.RecordMode ? RecordButtons : CaptureButtons;
+
+    /// Enter / double-click: capture in 截圖 mode, record in 錄影 mode.
+    private ToolbarButton MainAction => session.RecordMode ? ToolbarButton.Record : ToolbarButton.Capture;
 
     private readonly AllInOneSession session;
     private readonly Bitmap bright;
@@ -179,6 +206,19 @@ internal sealed class AllInOneOverlay : Form
             case ToolbarButton.FullScreen:
                 session.Finish(new AllInOneAction.FullScreen(Monitor));
                 break;
+            case ToolbarButton.Record:
+                if (selection is Rectangle record && record.Width >= 16 && record.Height >= 16)
+                    session.Finish(new AllInOneAction.Record(new Rectangle(record.X + Monitor.X, record.Y + Monitor.Y, record.Width, record.Height)));
+                break;
+            case ToolbarButton.RecordWindow:
+                session.Finish(new AllInOneAction.RecordWindow());
+                break;
+            case ToolbarButton.RecordFullScreen:
+                session.Finish(new AllInOneAction.RecordFullScreen(Monitor));
+                break;
+            case ToolbarButton.Mode:
+                session.ToggleMode();
+                break;
             default:
                 session.Finish(null);
                 break;
@@ -222,7 +262,8 @@ internal sealed class AllInOneOverlay : Form
         return null;
     }
 
-    private bool ButtonEnabled(ToolbarButton button) => button is not (ToolbarButton.Capture or ToolbarButton.Scroll or ToolbarButton.RecognizeText) || selection != null;
+    private bool ButtonEnabled(ToolbarButton button) =>
+        button is not (ToolbarButton.Capture or ToolbarButton.Scroll or ToolbarButton.RecognizeText or ToolbarButton.Record) || selection != null;
 
     // MARK: Handles
 
@@ -317,7 +358,7 @@ internal sealed class AllInOneOverlay : Form
         var point = Clamp(e.Location);
         if (selection is Rectangle sel && e.Clicks == 2 && sel.Contains(point))
         {
-            Perform(ToolbarButton.Capture);
+            Perform(MainAction);
             return;
         }
         if (selection is Rectangle current && HandleAt(point) is Grip handle)
@@ -354,12 +395,19 @@ internal sealed class AllInOneOverlay : Form
                 session.Finish(null);
                 return true;
             case Keys.Enter:
-                Perform(ToolbarButton.Capture);
+                Perform(MainAction);
                 return true;
-            case Keys.S:
+            case Keys.Tab:
+                session.ToggleMode();
+                return true;
+            case Keys.R:
+                // From 截圖 mode, R first shows the recording choices instead of starting straight away (as on macOS).
+                if (session.RecordMode) Perform(ToolbarButton.Record); else session.ToggleMode();
+                return true;
+            case Keys.S when !session.RecordMode:
                 Perform(ToolbarButton.Scroll);
                 return true;
-            case Keys.O:
+            case Keys.O when !session.RecordMode:
                 Perform(ToolbarButton.RecognizeText);
                 return true;
         }
@@ -520,6 +568,26 @@ internal sealed class AllInOneOverlay : Form
                 g.DrawRectangle(pen, screen.X, screen.Y, screen.Width, screen.Height);
                 g.DrawLine(pen, r.X + r.Width / 2, screen.Bottom, r.X + r.Width / 2, r.Bottom - r.Height * 0.08f);
                 g.DrawLine(pen, r.X + r.Width * 0.28f, r.Bottom - r.Height * 0.08f, r.Right - r.Width * 0.28f, r.Bottom - r.Height * 0.08f);
+                break;
+            case ToolbarButton.Record:
+            case ToolbarButton.Mode when !session.RecordMode:
+                // A record button: a ring with a red dot.
+                g.DrawEllipse(pen, RectangleF.Inflate(r, -r.Width * 0.06f, -r.Height * 0.06f));
+                using (var red = new SolidBrush(Color.FromArgb(color.A, 255, 69, 58)))
+                    g.FillEllipse(red, RectangleF.Inflate(r, -r.Width * 0.28f, -r.Height * 0.28f));
+                break;
+            case ToolbarButton.RecordWindow:
+                DrawIcon(g, ToolbarButton.Window, r, color);
+                using (var red = new SolidBrush(Color.FromArgb(color.A, 255, 69, 58)))
+                    g.FillEllipse(red, r.Right - r.Width * 0.38f, r.Bottom - r.Height * 0.38f, r.Width * 0.34f, r.Height * 0.34f);
+                break;
+            case ToolbarButton.RecordFullScreen:
+                DrawIcon(g, ToolbarButton.FullScreen, r, color);
+                using (var red = new SolidBrush(Color.FromArgb(color.A, 255, 69, 58)))
+                    g.FillEllipse(red, r.X + r.Width * 0.36f, r.Y + r.Height * 0.2f, r.Width * 0.28f, r.Height * 0.28f);
+                break;
+            case ToolbarButton.Mode:
+                DrawIcon(g, ToolbarButton.Capture, r, color);
                 break;
             default:
                 var inset = RectangleF.Inflate(r, -r.Width * 0.18f, -r.Height * 0.18f);

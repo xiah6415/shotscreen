@@ -47,7 +47,7 @@ A native screenshot tool for macOS (menu bar) and Windows (notification area): s
 
 | 功能 | macOS | Windows |
 |---|---|---|
-| All-in-One（框選後選截圖、OCR、捲動截圖等；macOS 另有錄影，Tab 切換截圖／錄影） | ⌘⇧5 | Ctrl+Shift+5 |
+| All-in-One（框選後選截圖、OCR、捲動截圖等；Tab 切換截圖／錄影） | ⌘⇧5 | Ctrl+Shift+5 |
 | 框選截圖 | ⌘⇧1 | Ctrl+Shift+1 |
 | 視窗截圖（游標點選，或按空白鍵用縮圖一次看所有視窗） | ⌘⇧2 | Ctrl+Shift+2 |
 | 全螢幕截圖 | ⌘⇧3 | Ctrl+Shift+3 |
@@ -55,10 +55,10 @@ A native screenshot tool for macOS (menu bar) and Windows (notification area): s
 | 捲動截圖（可自動捲動，每段會停下來問要不要繼續，卡住時會暫停） | ⌘⇧6 | Ctrl+Shift+6 |
 | OCR（離線辨識繁體中文、英文，直接複製） | ⌘⇧7 | Ctrl+Shift+7 |
 | 標註剪貼簿裡的圖片（複製的圖片或圖片檔；剪貼簿紀錄的圖片右鍵也有「標註」） | ⌘⇧8 | Ctrl+Shift+8 |
-| 錄影（範圍、視窗或全螢幕；可只錄某個 App 的聲音），可轉 GIF | ⌘⇧R | 尚未支援 |
+| 錄影（範圍、視窗或全螢幕；可只錄某個 App 的聲音），可轉 GIF | ⌘⇧R | Ctrl+Alt+R |
 | 剪貼簿紀錄（搜尋、標籤、直接貼上） | ⌘⇧V | Ctrl+Alt+V |
 
-快捷鍵都能在 **設定…** 裡改。macOS 的 ⌘⇧V、⌘⇧R 在部分 App 另有用途（貼上並符合樣式、重新整理），也有「改用 ⌃⇧ 組合」一鍵避開衝突。Windows 的剪貼簿紀錄用 Ctrl+Alt+V，是因為 Ctrl+Shift+V 在瀏覽器和 Office 是「貼上純文字」。
+快捷鍵都能在 **設定…** 裡改。macOS 的 ⌘⇧V、⌘⇧R 在部分 App 另有用途（貼上並符合樣式、重新整理），也有「改用 ⌃⇧ 組合」一鍵避開衝突。Windows 的剪貼簿紀錄用 Ctrl+Alt+V，是因為 Ctrl+Shift+V 在瀏覽器和 Office 是「貼上純文字」；錄影用 Ctrl+Alt+R 也是同樣道理（Ctrl+Shift+R 是瀏覽器的重新整理）。
 
 兩個平台都有：截圖後的預覽卡（複製、標註、儲存、拖到其他 App）、標註編輯器（箭頭、框、文字、數字、螢光筆、馬賽克、模糊、裁切）、完成提示音，以及 **手機分享**：同一個 Wi-Fi 下用手機打開 `http://glean.local:8765`，用密碼登入後可以看剪貼簿紀錄、把文字或照片傳回電腦（輸入框可直接貼上圖片、預覽後按傳送，也可用「照片」選取）；只在你允許的網路開放。Mac 和 Windows 用同一個網址，所以同一個主畫面捷徑兩邊都能用。
 

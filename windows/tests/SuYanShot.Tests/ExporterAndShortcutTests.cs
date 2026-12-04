@@ -77,7 +77,7 @@ public sealed class ShortcutStoreTests : IDisposable
     {
         var shortcuts = new ShortcutStore(file).Load();
         Assert.Equal("Ctrl+Shift+1", shortcuts[ShortcutAction.Region].ToString());
-        Assert.Equal(9, shortcuts.Count);
+        Assert.Equal(10, shortcuts.Count);
         Assert.Equal("Ctrl+Shift+7", shortcuts[ShortcutAction.RecognizeText].ToString());
         Assert.Equal("Ctrl+Shift+8", shortcuts[ShortcutAction.AnnotateClipboard].ToString());
         Assert.Equal("Ctrl+Shift+6", shortcuts[ShortcutAction.Scroll].ToString());
@@ -113,7 +113,7 @@ public sealed class ShortcutStoreTests : IDisposable
         store.Set(ShortcutAction.Delayed, null);
         Assert.False(new ShortcutStore(file).Load().ContainsKey(ShortcutAction.Delayed));
 
-        Assert.Equal(9, store.ResetToDefaults().Count);
+        Assert.Equal(10, store.ResetToDefaults().Count);
         Assert.False(File.Exists(file));
     }
 
@@ -133,7 +133,7 @@ public sealed class ShortcutStoreTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "{ not json");
-        Assert.Equal(9, new ShortcutStore(file).Load().Count);
+        Assert.Equal(10, new ShortcutStore(file).Load().Count);
     }
 
     public void Dispose()

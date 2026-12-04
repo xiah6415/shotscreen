@@ -22,6 +22,8 @@ internal sealed class ShortcutStore
         [ShortcutAction.AnnotateClipboard] = "Ctrl+Shift+8",
         // macOS uses ⌘⇧V, but Ctrl+Shift+V is "paste as plain text" in browsers and Office, so it stays free here.
         [ShortcutAction.Clipboard] = "Ctrl+Alt+V",
+        // macOS uses ⌘⇧R; Ctrl+Shift+R is "reload" in every browser, so recording takes Ctrl+Alt+R like the clipboard.
+        [ShortcutAction.Record] = "Ctrl+Alt+R",
     };
 
     private static readonly JsonSerializerOptions WriteOptions = new()
