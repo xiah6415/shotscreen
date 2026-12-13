@@ -1,6 +1,11 @@
 name: Windows validation
 on:
   workflow_dispatch:
+    inputs:
+      reproduce_recording_start:
+        description: Verify start-click and Enter failed before the fix
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -9,11 +14,33 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Build and test
-        run: dotnet test windows/SuYanShot.Windows.sln -c Release --logger "trx;LogFileName=windows-tests.trx"
+      - name: Reproduce recording start regression before fix
+        if: ${{ inputs.reproduce_recording_start }}
+        shell: pwsh
+        run: |
+          $path = 'windows/src/SuYanShot/UI/RecordingBars.cs'
+          $fixed = [IO.File]::ReadAllText((Join-Path $pwd $path))
+          try {
+            git show 37e5806a3ddc0d10fdc03bef1810194d03a7f476:windows/src/SuYanShot/UI/RecordingBars.cs | Set-Content -Encoding utf8 $path
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot load baseline source' }
+            dotnet test windows/SuYanShot.Windows.sln -c Release --filter FullyQualifiedName~RecordingStartBarTests --logger "trx;LogFileName=recording-start-before.trx"
+            $report = Get-ChildItem windows -Recurse -Filter recording-start-before.trx | Select-Object -First 1
+            if (-not $report) { throw 'Baseline did not produce a test report' }
+            [xml]$xml = Get-Content $report.FullName
+            $counts = $xml.TestRun.ResultSummary.Counters
+            if ([int]$counts.failed -ne 2 -or [int]$counts.passed -ne 3) { throw 'Expected exactly Start/Enter to fail and cancel paths to pass' }
+            Write-Output 'Confirmed: old start-click and Enter are both reported as cancelled'
+          } finally {
+            [IO.File]::WriteAllText((Join-Path $pwd $path), $fixed)
+          }
+          exit 0
+      - name: Build and test (no live capture)
+        run: dotnet test windows/SuYanShot.Windows.sln -c Release --filter "FullyQualifiedName!~SuYanShot.Tests.LiveRecordingTests" --logger "trx;LogFileName=windows-tests.trx"
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4

@@ -225,7 +225,7 @@ internal sealed class RecordingStartBar : RecordingBarBase
     private readonly RecordingSettings settings;
     private readonly string? windowAppName;
     private readonly RecordingBorder? border;
-    private readonly TaskCompletionSource<bool> completion = new();
+    private readonly TaskCompletionSource<bool> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal RecordingStartBar(Rectangle? region, Screen screen, RecordingSettings settings, string? windowAppName)
         : base(new Size(600, 52), region, screen, activates: true)
@@ -252,11 +252,12 @@ internal sealed class RecordingStartBar : RecordingBarBase
 
     private void Finish(bool start)
     {
-        if (completion.Task.IsCompleted) return;
+        // Close raises OnFormClosed synchronously, which calls Finish(false). Commit the user's choice first.
+        // Async continuations keep countdown/startup out of the old form's closing event stack.
+        if (!completion.TrySetResult(start)) return;
         settings.Changed -= Invalidate;
         border?.Close();
         if (!closing) Close();
-        completion.TrySetResult(start);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
