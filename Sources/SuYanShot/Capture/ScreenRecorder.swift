@@ -21,7 +21,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
     private let queue = DispatchQueue(label: "SuYanShot.recording")
     private var stream: SCStream?
-    /// Separate audio-only stream used when sound is limited to some apps (video and sound filters differ).
+    /// Dedicated system-audio stream, independent of video capture settings (as in OBS macOS audio capture).
     private var audioStream: SCStream?
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -51,11 +51,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         configuration.showsCursor = options.showsCursor
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.queueDepth = 6
-        let separateAudio = options.systemAudio && audioFilter != nil
-        configuration.capturesAudio = options.systemAudio && !separateAudio
+        configuration.capturesAudio = false
         configuration.excludesCurrentProcessAudio = true
-        configuration.sampleRate = 48_000
-        configuration.channelCount = 2
         if #available(macOS 15.0, *) { configuration.captureMicrophone = options.microphone }
 
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -89,21 +86,22 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        if options.systemAudio && !separateAudio { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
         if #available(macOS 15.0, *), options.microphone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
 
         var audioStream: SCStream?
-        if separateAudio, let audioFilter {
+        if options.systemAudio {
             let audioConfiguration = SCStreamConfiguration()
             // Video is required but unused here; keep it tiny and slow.
             audioConfiguration.width = 2
             audioConfiguration.height = 2
             audioConfiguration.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+            audioConfiguration.queueDepth = 8
+            audioConfiguration.showsCursor = false
             audioConfiguration.capturesAudio = true
             audioConfiguration.excludesCurrentProcessAudio = true
-            audioConfiguration.sampleRate = 48_000
+            // Leave SCK at its default capture rate, matching OBS. AAC encoding remains 48 kHz.
             audioConfiguration.channelCount = 2
-            let separate = SCStream(filter: audioFilter, configuration: audioConfiguration, delegate: self)
+            let separate = SCStream(filter: audioFilter ?? filter, configuration: audioConfiguration, delegate: self)
             try separate.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue) // frames ignored below
             try separate.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
             audioStream = separate
@@ -121,8 +119,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
         self.stream = stream
         self.audioStream = audioStream
-        try await stream.startCapture()
-        try await audioStream?.startCapture()
+        do {
+            try await stream.startCapture()
+            try await audioStream?.startCapture()
+        } catch {
+            // A failed second stream must not leave video/microphone capture running.
+            await cancel()
+            throw error
+        }
     }
 
     func pause() {
@@ -208,6 +212,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             }
             append(sampleBuffer, to: videoInput)
         case .audio:
+            guard stream === self.audioStream else { return }
             if sessionStarted { append(sampleBuffer, to: systemAudioInput) }
         default:
             if #available(macOS 15.0, *), type == .microphone, sessionStarted { append(sampleBuffer, to: microphoneInput) }

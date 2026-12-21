@@ -465,7 +465,7 @@ final class CaptureCoordinator {
             guard let app = window.owningApplication else { return allSound() }
             return SCContentFilter(display: anyDisplay, including: [app], exceptingWindows: [])
         case .region, .screen:
-            guard let bundleID = recordingSettings.audioAppBundleID else { return nil }
+            guard let bundleID = recordingSettings.audioAppBundleID else { return allSound() }
             guard let app = content.applications.first(where: { $0.bundleIdentifier == bundleID }) else {
                 throw RecordingSoundError.appNotRunning(RunningApp.name(for: bundleID))
             }
