@@ -153,7 +153,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         try? await audioStream?.stopCapture()
         stream = nil
         audioStream = nil
-        return try await withCheckedThrowingContinuation { continuation in
+        let url: URL = try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard let writer = self.writer, let url = self.outputURL else {
                     continuation.resume(throwing: RecordingError.noFrames)
@@ -178,6 +178,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                 }
             }
         }
+        try await RecordingAudioMix.flatten(at: url)
+        return url
     }
 
     /// Stops and deletes the partial file.
