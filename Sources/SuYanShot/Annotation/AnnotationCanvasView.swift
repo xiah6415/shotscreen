@@ -5,7 +5,9 @@ import Combine
 /// Shows the capture scaled to fit and turns mouse input into annotations.
 final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     let source: CGImage
-    let effects: AnnotationEffects
+    private(set) var effects: AnnotationEffects
+    private var effectsSignature = ""
+    private var resizeStart: (id: UUID, rect: CGRect, corner: Int)?
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
 
@@ -40,6 +42,7 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private func stateDidChange() {
         if state.tool != .text, state.tool != .select { commitText() }
         if state.tool != .crop { commitCrop() }
+        refreshEffects()
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
         // Toolbar clicks must not leave keyboard focus outside the canvas.
@@ -49,7 +52,8 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     // MARK: - Geometry
 
     private var imageSize: CGSize { CGSize(width: source.width, height: source.height) }
-    private var fullRect: CGRect { CGRect(origin: .zero, size: imageSize) }
+    private var baseRect: CGRect { CGRect(origin: .zero, size: imageSize) }
+    private var fullRect: CGRect { state.canvasBounds ?? baseRect }
 
     /// The part of the image on screen: everything while cropping, otherwise the applied crop.
     private var visibleRegion: CGRect { state.tool == .crop ? fullRect : (state.crop ?? fullRect) }
@@ -93,13 +97,23 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         bounds.fill()
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let rect = imageRect
+        // Checkerboard makes transparent gaps/expanded canvas visible without baking a background into exports.
+        context.saveGState()
+        context.clip(to: rect)
+        for y in stride(from: Int(rect.minY), to: Int(rect.maxY) + 12, by: 12) {
+            for x in stride(from: Int(rect.minX), to: Int(rect.maxX) + 12, by: 12) {
+                ((x / 12 + y / 12) % 2 == 0 ? NSColor(white: 0.8, alpha: 1) : NSColor(white: 0.95, alpha: 1)).setFill()
+                NSRect(x: x, y: y, width: 12, height: 12).fill()
+            }
+        }
+        context.restoreGState()
 
         context.saveGState()
         context.clip(to: rect)
         context.translateBy(x: rect.minX - visibleRegion.minX * scale, y: rect.minY - visibleRegion.minY * scale)
         context.scaleBy(x: scale, y: scale)
         context.interpolationQuality = .high
-        context.draw(source, in: fullRect)
+        context.draw(source, in: baseRect)
         for annotation in state.annotations where annotation.id != editingTextID {
             AnnotationRenderer.draw(annotation, in: context, imageSize: imageSize, effects: effects)
         }
@@ -115,6 +129,13 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             outline.setLineDash([4, 3], count: 2, phase: 0)
             NSColor.controlAccentColor.setStroke()
             outline.stroke()
+            if selected.kind == .image {
+                for corner in corners(selected.rect) {
+                    let point = viewPoint(corner)
+                    NSColor.controlAccentColor.setFill()
+                    NSBezierPath(rect: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)).fill()
+                }
+            }
         }
     }
 
@@ -186,6 +207,12 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         let tolerance = 6 / scale
         switch state.tool {
         case .select:
+            if let selected = state.selected, selected.kind == .image,
+               let corner = corners(selected.rect).firstIndex(where: { hypot($0.x - point.x, $0.y - point.y) <= 10 / scale }) {
+                resizeStart = (selected.id, selected.rect, corner)
+                state.checkpoint()
+                return
+            }
             let hit = state.hit(at: point, tolerance: tolerance)
             if event.clickCount == 2, let hit, case .text = hit.kind {
                 beginText(at: point, editing: hit)
@@ -216,9 +243,18 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        let point = imagePoint(event)
+        let point = state.tool == .select ? imagePoint(fromView: convert(event.locationInWindow, from: nil)) : imagePoint(event)
         let shift = event.modifierFlags.contains(.shift)
-        if state.tool == .select, let anchor = dragAnchor, let id = state.selectedID {
+        if let resizeStart {
+            let opposite = corners(resizeStart.rect)[(resizeStart.corner + 2) % 4]
+            let aspect = resizeStart.rect.width / resizeStart.rect.height
+            let width = max(8, max(abs(point.x - opposite.x), abs(point.y - opposite.y) * aspect))
+            let height = width / aspect
+            let left = resizeStart.corner == 0 || resizeStart.corner == 3
+            let bottom = resizeStart.corner < 2
+            state.resizeImage(resizeStart.id, to: CGRect(x: left ? opposite.x - width : opposite.x,
+                y: bottom ? opposite.y - height : opposite.y, width: width, height: height))
+        } else if state.tool == .select, let anchor = dragAnchor, let id = state.selectedID {
             if !didCheckpointDrag { state.checkpoint(); didCheckpointDrag = true }
             state.move(id, dx: point.x - anchor.x, dy: point.y - anchor.y)
             dragAnchor = point
@@ -245,7 +281,11 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        let imageWasChanged = resizeStart != nil || (didCheckpointDrag && state.selected?.kind == .image)
         dragAnchor = nil
+        resizeStart = nil
+        didCheckpointDrag = false
+        if imageWasChanged { state.finishImageTransform(baseRect: baseRect); refreshEffects(); needsDisplay = true }
         if state.tool == .recognizeText {
             if textDrag == nil, let anchor = textAnchor {
                 state.recognizedText?.click(at: anchor, toggle: event.modifierFlags.contains(.shift), tolerance: 4 / scale)
@@ -290,7 +330,7 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     func commitCrop() {
         guard let pending = cropDraft else { return }
         cropDraft = nil
-        state.applyCrop(pending, imageSize: imageSize)
+        state.applyCrop(pending, imageSize: fullRect.size, imageOrigin: fullRect.origin)
     }
 
     private func leaveCropMode(apply: Bool) {
@@ -308,6 +348,7 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         case ([.command], "z"): cropDraft = nil; state.undo(); return
         case ([.command, .shift], "z"): cropDraft = nil; state.redo(); return
         case ([.command], "c"): onCopy?(); return
+        case ([.command], "v"): pasteImage(); return
         case ([.command], "a") where state.tool == .recognizeText: state.recognizedText?.selectAll(); return
         case ([.command], "s"): onSave?(); return
         case ([.command], "w"): window?.performClose(nil); return
@@ -321,7 +362,7 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             case kVK_Escape: leaveCropMode(apply: false); return
             case kVK_Delete, kVK_ForwardDelete:
                 cropDraft = nil
-                state.applyCrop(nil, imageSize: imageSize)
+                state.applyCrop(nil, imageSize: fullRect.size, imageOrigin: fullRect.origin)
                 return
             default: break
             }
@@ -338,6 +379,41 @@ final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             if draft != nil { draft = nil; needsDisplay = true } else { state.selectedID = nil }
         default:
             if let tool = AnnotationTool.allCases.first(where: { $0.key == key }) { state.tool = tool } else { super.keyDown(with: event) }
+        }
+    }
+
+    private func corners(_ rect: CGRect) -> [CGPoint] {
+        [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+         CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)]
+    }
+
+    func prepareForExport() {
+        commitText()
+        commitCrop()
+        refreshEffects()
+    }
+
+    func pasteImage(beside: Bool = false) {
+        commitText()
+        commitCrop()
+        guard let image = ClipboardImage.read(fullResolution: true) else { state.flash("剪貼簿裡沒有可貼上的圖片"); return }
+        state.pasteImage(image, baseRect: baseRect, beside: beside)
+        refreshEffects()
+        needsDisplay = true
+        window?.makeFirstResponder(self)
+    }
+
+    /// Blur/pixelate must protect pasted content too; rebuild only after a layer edit, never each drag frame.
+    private func refreshEffects() {
+        guard dragAnchor == nil, resizeStart == nil else { return }
+        let layers = state.annotations.filter { $0.kind == .image }
+        let signature = layers.map { "\($0.id):\($0.points)" }.joined() + "\(fullRect)"
+        guard signature != effectsSignature else { return }
+        effectsSignature = signature
+        if layers.isEmpty { effects = AnnotationEffects(source: source); return }
+        if let composite = AnnotationRenderer.flatten(source, effects: effects, annotations: layers,
+                                                       crop: nil, canvasBounds: fullRect) {
+            effects = AnnotationEffects(source: composite, origin: fullRect.origin)
         }
     }
 

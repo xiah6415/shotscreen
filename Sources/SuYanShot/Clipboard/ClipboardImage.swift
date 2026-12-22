@@ -4,16 +4,16 @@ import UniformTypeIdentifiers
 /// Reads an image off the pasteboard for 標註剪貼簿裡的圖片: copied image data (PNG first, which keeps transparency,
 /// then TIFF and the other image types), or an image file copied in Finder.
 enum ClipboardImage {
-    static func read(from pasteboard: NSPasteboard = .general) -> CGImage? {
+    static func read(from pasteboard: NSPasteboard = .general, fullResolution: Bool = false) -> CGImage? {
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
             for url in urls where UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
-                if let image = decode(CGImageSourceCreateWithURL(url as CFURL, nil)) { return image }
+                if let image = decode(CGImageSourceCreateWithURL(url as CFURL, nil), fullResolution: fullResolution) { return image }
             }
         }
         let preferred: [NSPasteboard.PasteboardType] = [.png, .tiff]
         let others = (pasteboard.types ?? []).filter { !preferred.contains($0) && UTType($0.rawValue)?.conforms(to: .image) == true }
         for type in preferred + others {
-            if let data = pasteboard.data(forType: type), let image = decode(data) { return image }
+            if let data = pasteboard.data(forType: type), let image = decode(data, fullResolution: fullResolution) { return image }
         }
         return nil
     }

@@ -65,7 +65,7 @@ enum AnnotationTool: String, CaseIterable, Identifiable {
 /// renders on screen (scaled) and into the exported image (1:1).
 struct Annotation: Identifiable {
     enum Kind: Equatable {
-        case arrow, rectangle, ellipse, line, pen, highlighter, pixelate, blur
+        case arrow, rectangle, ellipse, line, pen, highlighter, pixelate, blur, image
         case text(String)
         case counter(Int)
     }
@@ -77,6 +77,8 @@ struct Annotation: Identifiable {
     var color: NSColor
     var lineWidth: CGFloat
     var fontSize: CGFloat
+    /// Immutable pasted image; geometry is the two-corner rectangle in points.
+    var image: CGImage? = nil
 
     var start: CGPoint { points.first ?? .zero }
     var end: CGPoint { points.last ?? start }

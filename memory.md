@@ -198,3 +198,10 @@ Read `AGENTS.md`, this file, and `HANDOFF TO CLAUDE CODE.md` before modifying ca
 - Synthetic native exporter checks passed for GIF/WebP frame count, changing frames, orientation/colors, full 2-second duration, replacement and failure-preservation/cleanup. Source fixture created by ffmpeg for tests only; app has no external executable dependency. UI menu/save-panel interaction has not been manually exercised. Final universal build and local install status are recorded in shared handoff. No GitHub Release created.
 
 - Final verification: arm64 and x86_64 release builds passed; universal app signed with existing certificate and strict all-architecture verification passed. Installed /Applications/Glean.app and relaunched. Previous version backed up at /private/tmp/Glean-before-animation-export/Glean.app. Version remains 0.4.6 local test build; no automatic-update release.
+
+
+## 2026-12-21 Mac 0.4.9 release preparation
+- User explicitly authorized publishing this tested Mac version so other devices receive updates. Official latest was v0.4.5; use v0.4.9 after internal 0.4.6/0.4.7 and Windows source 0.4.8.
+- Include the previously locally tested composition/free-scroll sources and synthetic harnesses, matching the installed universal app. Final application Sources match the tested checkout; source changes do not include the abandoned Mac 0.4.7 investigation.
+- Mac assets only; no Windows EXE is published without the original signing PC. Existing Windows updater ignores releases without a Windows EXE.
+- Audio playback coexistence with Meet remains user-hardware-dependent and is not claimed fixed by synthetic tests. Release includes the compatibility adjustment and single-track audio export verified with synthetic media.

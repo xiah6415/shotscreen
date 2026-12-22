@@ -34,7 +34,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             state: state, canvas: canvas,
             onCopy: { [weak self] in self?.copyImage() },
             onSave: { [weak self] in self?.save() },
-            onCopyText: { [weak self] in self?.copyRecognizedText() }
+            onCopyText: { [weak self] in self?.copyRecognizedText() },
+            onPaste: { [weak canvas] in canvas?.pasteImage() },
+            onPasteBeside: { [weak canvas] in canvas?.pasteImage(beside: true) }
         ))
         hostingView.sizingOptions = [] // the window, not SwiftUI, decides the size
 
@@ -60,9 +62,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { onClose?(self) }
 
     private func rendered() -> CGImage? {
-        canvas.commitText()
-        canvas.commitCrop()
-        return AnnotationRenderer.flatten(canvas.source, effects: canvas.effects, annotations: state.annotations, crop: state.crop)
+        canvas.prepareForExport()
+        return AnnotationRenderer.flatten(canvas.source, effects: canvas.effects, annotations: state.annotations, crop: state.crop, canvasBounds: state.canvasBounds)
     }
 
     /// Runs OCR the first time 辨識文字 is chosen.
@@ -120,9 +121,12 @@ private struct AnnotationEditorView: View {
     let onCopy: () -> Void
     let onSave: () -> Void
     let onCopyText: () -> Void
+    let onPaste: () -> Void
+    let onPasteBeside: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 HStack(spacing: 2) {
                     ForEach(AnnotationTool.allCases) { tool in
@@ -155,6 +159,13 @@ private struct AnnotationEditorView: View {
                 ToolbarIcon(symbol: "arrow.uturn.backward", isOn: false, help: "復原（⌘Z）", action: state.undo).disabled(!state.canUndo)
                 ToolbarIcon(symbol: "arrow.uturn.forward", isOn: false, help: "重做（⌘⇧Z）", action: state.redo).disabled(!state.canRedo)
 
+                Menu {
+                    Button("貼上圖片（⌘V）", action: onPaste)
+                    Button("貼在右側並擴大畫布", action: onPasteBeside)
+                } label: { Image(systemName: "photo.badge.plus") }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("貼上另一張截圖，可移動、拖曳角落縮放")
                 Spacer(minLength: 8)
 
                 if let feedback = state.feedback {
@@ -170,6 +181,8 @@ private struct AnnotationEditorView: View {
             .padding(.horizontal, 12)
             .frame(height: 48)
             .background(.bar)
+            }
+            .frame(height: 48)
 
             Divider()
             CanvasHost(canvas: canvas)

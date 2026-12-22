@@ -20,6 +20,7 @@ final class AnnotationEditorState: ObservableObject {
     @Published private(set) var annotations: [Annotation] = []
     /// Applied crop in image pixels (bottom-left origin); nil shows the whole capture.
     @Published private(set) var crop: CGRect?
+    @Published private(set) var canvasBounds: CGRect?
     @Published var selectedID: UUID?
     @Published private(set) var feedback: String?
     @Published private(set) var canUndo = false
@@ -35,10 +36,11 @@ final class AnnotationEditorState: ObservableObject {
     private struct Snapshot {
         let annotations: [Annotation]
         let crop: CGRect?
+        let canvasBounds: CGRect?
     }
     private var undoStack: [Snapshot] = [] { didSet { canUndo = !undoStack.isEmpty } }
     private var redoStack: [Snapshot] = [] { didSet { canRedo = !redoStack.isEmpty } }
-    private var snapshot: Snapshot { Snapshot(annotations: annotations, crop: crop) }
+    private var snapshot: Snapshot { Snapshot(annotations: annotations, crop: crop, canvasBounds: canvasBounds) }
 
     init(pixelScale: CGFloat) { self.pixelScale = pixelScale }
 
@@ -99,8 +101,8 @@ final class AnnotationEditorState: ObservableObject {
     }
 
     /// nil (or a rect covering the whole image) removes the crop.
-    func applyCrop(_ rect: CGRect?, imageSize: CGSize) {
-        let full = CGRect(origin: .zero, size: imageSize)
+    func applyCrop(_ rect: CGRect?, imageSize: CGSize, imageOrigin: CGPoint = .zero) {
+        let full = CGRect(origin: imageOrigin, size: imageSize)
         let clipped = rect.map { $0.integral.intersection(full) }
         let newCrop = (clipped == nil || clipped == full || clipped!.width < 2 || clipped!.height < 2) ? nil : clipped
         guard newCrop != crop else { return }
@@ -129,7 +131,46 @@ final class AnnotationEditorState: ObservableObject {
     /// Call `checkpoint()` once before a drag, then `move` for each step.
     func move(_ id: UUID, dx: CGFloat, dy: CGFloat) {
         guard let index = annotations.firstIndex(where: { $0.id == id }) else { return }
+        if annotations[index].kind == .image {
+            let proposed = annotations[index].rect.offsetBy(dx: dx, dy: dy)
+            guard validCanvas((canvasBounds ?? proposed).union(proposed)) else { return }
+        }
         annotations[index].translate(dx: dx, dy: dy)
+    }
+
+    func pasteImage(_ image: CGImage, baseRect: CGRect, beside: Bool = false) {
+        let visible = crop ?? canvasBounds ?? baseRect
+        let factor = min(1, visible.width * 0.8 / CGFloat(image.width), visible.height * 0.8 / CGFloat(image.height))
+        let size = CGSize(width: CGFloat(image.width) * factor, height: CGFloat(image.height) * factor)
+        let origin = beside ? CGPoint(x: visible.maxX + 16 * pixelScale, y: visible.midY - size.height / 2)
+            : CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
+        let annotation = Annotation(kind: .image, points: [origin, CGPoint(x: origin.x + size.width, y: origin.y + size.height)],
+            color: color, lineWidth: lineWidth, fontSize: fontSize, image: image)
+        checkpoint()
+        annotations.append(annotation)
+        tool = .select
+        selectedID = annotation.id
+        finishImageTransform(baseRect: baseRect)
+    }
+
+    /// Call after the drag, so fitting an expanding canvas never shifts the pointer mid-drag.
+    func finishImageTransform(baseRect: CGRect) {
+        var expanded = canvasBounds ?? baseRect
+        for annotation in annotations where annotation.kind == .image { expanded = expanded.union(annotation.rect.integral) }
+        canvasBounds = expanded
+        if let crop, let selected, selected.kind == .image, !crop.contains(selected.rect) {
+            self.crop = crop.union(selected.rect.integral)
+        }
+    }
+
+    private func validCanvas(_ rect: CGRect) -> Bool {
+        rect.width <= 40000 && rect.height <= 40000 && rect.width * rect.height <= 64_000_000
+    }
+
+    func resizeImage(_ id: UUID, to rect: CGRect) {
+        guard let index = annotations.firstIndex(where: { $0.id == id && $0.kind == .image }),
+              rect.width >= 8, rect.height >= 8, validCanvas((canvasBounds ?? rect).union(rect)) else { return }
+        annotations[index].points = [rect.origin, CGPoint(x: rect.maxX, y: rect.maxY)]
     }
 
     func removeSelected() {
@@ -154,6 +195,7 @@ final class AnnotationEditorState: ObservableObject {
     private func restore(_ snapshot: Snapshot) {
         annotations = snapshot.annotations
         crop = snapshot.crop
+        canvasBounds = snapshot.canvasBounds
         selectedID = nil
     }
 

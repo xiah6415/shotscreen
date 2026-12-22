@@ -5,8 +5,10 @@ import CoreImage
 struct AnnotationEffects {
     let pixelated: CGImage?
     let blurred: CGImage?
+    let extent: CGRect
 
-    init(source: CGImage) {
+    init(source: CGImage, origin: CGPoint = .zero) {
+        extent = CGRect(origin: origin, size: CGSize(width: source.width, height: source.height))
         let input = CIImage(cgImage: source)
         let longSide = CGFloat(max(source.width, source.height))
         let context = CIContext()
@@ -26,11 +28,15 @@ struct AnnotationEffects {
 /// Draws annotations into a CGContext whose user space is image pixels. Used by both the canvas and export.
 enum AnnotationRenderer {
     /// The capture with all annotations burned in, at full resolution, optionally cropped (image pixels, bottom-left origin).
-    static func flatten(_ source: CGImage, effects: AnnotationEffects, annotations: [Annotation], crop: CGRect?) -> CGImage? {
+    static func flatten(_ source: CGImage, effects: AnnotationEffects, annotations: [Annotation], crop: CGRect?, canvasBounds: CGRect? = nil) -> CGImage? {
         let space = source.colorSpace.flatMap { $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let context = CGContext(data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0,
+        let canvas = (canvasBounds ?? CGRect(x: 0, y: 0, width: source.width, height: source.height)).integral
+        guard canvas.width > 0, canvas.height > 0, canvas.width <= 40000, canvas.height <= 40000,
+              canvas.width * canvas.height <= 64_000_000 else { return nil }
+        guard let context = CGContext(data: nil, width: Int(canvas.width), height: Int(canvas.height), bitsPerComponent: 8, bytesPerRow: 0,
                                       space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         let size = CGSize(width: source.width, height: source.height)
+        context.translateBy(x: -canvas.minX, y: -canvas.minY)
         context.draw(source, in: CGRect(origin: .zero, size: size))
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
@@ -39,7 +45,8 @@ enum AnnotationRenderer {
         guard let image = context.makeImage() else { return nil }
         guard let crop else { return image }
         // CGImage cropping uses a top-left origin.
-        let topLeft = CGRect(x: crop.minX, y: size.height - crop.maxY, width: crop.width, height: crop.height).integral
+        let clipped = crop.intersection(canvas)
+        let topLeft = CGRect(x: clipped.minX - canvas.minX, y: canvas.maxY - clipped.maxY, width: clipped.width, height: clipped.height).integral
         return image.cropping(to: topLeft) ?? image
     }
 
@@ -53,10 +60,13 @@ enum AnnotationRenderer {
         context.setLineJoin(.round)
 
         switch annotation.kind {
+        case .image:
+            if let image = annotation.image { context.draw(image, in: annotation.rect) }
+            return
         case .pixelate, .blur:
             guard let revealed = effects.image(for: annotation.kind) else { return }
             context.clip(to: annotation.rect)
-            context.draw(revealed, in: CGRect(origin: .zero, size: imageSize))
+            context.draw(revealed, in: effects.extent)
             return
         case .highlighter:
             context.setBlendMode(.multiply)
@@ -91,7 +101,7 @@ enum AnnotationRenderer {
             attributedText(string, for: annotation).draw(at: annotation.start)
         case let .counter(number):
             drawCounter(number, annotation, in: context)
-        case .pixelate, .blur, .highlighter:
+        case .pixelate, .blur, .highlighter, .image:
             break
         }
     }
@@ -107,7 +117,7 @@ enum AnnotationRenderer {
             let xs = annotation.points.map(\.x), ys = annotation.points.map(\.y)
             let box = CGRect(x: xs.min() ?? 0, y: ys.min() ?? 0, width: (xs.max() ?? 0) - (xs.min() ?? 0), height: (ys.max() ?? 0) - (ys.min() ?? 0))
             return box.insetBy(dx: -annotation.lineWidth * 2, dy: -annotation.lineWidth * 2)
-        case .pixelate, .blur:
+        case .pixelate, .blur, .image:
             return annotation.rect
         default:
             return annotation.rect.insetBy(dx: -annotation.lineWidth, dy: -annotation.lineWidth)

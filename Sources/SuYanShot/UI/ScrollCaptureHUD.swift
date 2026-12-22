@@ -15,6 +15,7 @@ final class ScrollCaptureHUD {
     func show(around region: CGRect, onDone: @escaping () -> Void, onCancel: @escaping () -> Void, onAutoScroll: @escaping (Bool) -> Void) {
         hide()
         model.height = 0
+        model.width = 0
         model.message = nil
         model.preview = nil
         model.auto = .off
@@ -72,20 +73,21 @@ final class ScrollCaptureHUD {
 
     func update(_ progress: ScrollCaptureProgress) {
         model.height = progress.height
+        model.width = progress.width
         if let image = progress.preview {
             model.preview = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         }
         model.auto = progress.auto
         switch (progress.auto, progress.lastResult) {
-        case (_, .limitReached): model.message = "已達長度上限，請按完成"
+        case (_, .limitReached): model.message = "已達畫布或記憶體上限，請按完成"
         case (.checkpoint, _): model.message = "已自動往下捲了一段，要繼續嗎？"
         case (.paused(.noMovement), _): model.message = "畫面未移動，可能到底或選錯範圍"
         case (.paused(.cannotStitch), _): model.message = "連續拼接失敗，已暫停自動捲動"
         case (.paused(.noProgress), _): model.message = "一段時間沒有新內容，已暫停"
         case (.paused(.captureFailed), _): model.message = "畫面擷取失敗，請檢查權限後重試"
         case (.running, _): model.message = nil
-        case (.off, .rejected): model.message = "沒對上，請慢一點往下捲"
-        case (.off, _): model.message = nil
+        case (.off, .rejected): model.message = "未對上，請小幅捲動，勿縮放頁面"
+        case (.off, _): model.message = progress.hasGaps ? "尚未擷取的區域為透明，請捲動補齊" : nil
         }
     }
 
@@ -101,6 +103,7 @@ final class ScrollCaptureHUD {
 
 private final class ScrollHUDModel: ObservableObject {
     @Published var height = 0
+    @Published var width = 0
     @Published var message: String?
     @Published var preview: NSImage?
     @Published var auto: AutoScrollStatus = .off
@@ -118,8 +121,8 @@ private struct ScrollPreviewView: View {
                     Image(nsImage: image)
                         .resizable()
                         .interpolation(.medium)
-                        .frame(width: width, height: width * image.size.height / max(1, image.size.width))
-                        .frame(width: width, height: geometry.size.height - 16, alignment: .bottom)
+                        .scaledToFit()
+                        .frame(width: width, height: geometry.size.height - 16, alignment: .center)
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 } else {
@@ -133,13 +136,13 @@ private struct ScrollPreviewView: View {
 }
 
 private struct ScrollHUDView: View {
-    static let width: CGFloat = 470
+    static let width: CGFloat = 540
     @ObservedObject var model: ScrollHUDModel
     let onDone: () -> Void
     let onCancel: () -> Void
     let onAutoScroll: (Bool) -> Void
 
-    private var placeholder: String { model.auto == .running ? "自動捲動中…" : "往下捲動要截的內容" }
+    private var placeholder: String { model.auto == .running ? "自動捲動中…" : "可上下左右捲動，保留重疊內容" }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -150,7 +153,7 @@ private struct ScrollHUDView: View {
                 Text(model.message ?? placeholder)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(model.message == nil ? .primary : Color.orange)
-                Text(model.height > 0 ? "已拼接 \(model.height) px" : "準備中…")
+                Text(model.height > 0 ? "\(model.width) × \(model.height) px" : "準備中…")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -169,7 +172,7 @@ extension ScrollHUDView {
     @ViewBuilder private var autoScrollButton: some View {
         switch model.auto {
         case .off:
-            Button { onAutoScroll(true) } label: { Label("自動捲動", systemImage: "play.fill") }
+            Button { onAutoScroll(true) } label: { Label("自動向下", systemImage: "play.fill") }
                 .help("自動往下捲，每捲一段會停下來問你要不要繼續")
         case .running:
             Button { onAutoScroll(false) } label: { Label("暫停", systemImage: "pause.fill") }

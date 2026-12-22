@@ -38,6 +38,8 @@ enum AutoScrollStatus: Equatable {
 
 struct ScrollCaptureProgress {
     let height: Int
+    let width: Int
+    let hasGaps: Bool
     let lastResult: ScrollStitcher.FrameResult
     /// Narrow rendering of everything stitched so far; nil when nothing new was added.
     let preview: CGImage?
@@ -54,7 +56,7 @@ final class ManualScrollCaptureService: ScrollCaptureService {
     }
 
     private let captureService: ScreenCaptureService
-    private var stitcher: ScrollStitcher?
+    private var stitcher: MosaicStitcher?
     private var loop: Task<Void, Never>?
     private var configuration: ScrollCaptureConfiguration?
     private var auto: AutoScrollState?
@@ -66,7 +68,7 @@ final class ManualScrollCaptureService: ScrollCaptureService {
 
     func start(configuration: ScrollCaptureConfiguration, onProgress: @escaping (ScrollCaptureProgress) -> Void) {
         cancel()
-        let stitcher = ScrollStitcher()
+        let stitcher = MosaicStitcher()
         self.stitcher = stitcher
         self.configuration = configuration
         loop = Task { @MainActor [captureService, weak self] in
@@ -90,14 +92,14 @@ final class ManualScrollCaptureService: ScrollCaptureService {
                     self.watchdog.captureSucceeded()
                     if result == .limitReached { self.stopAuto(.off) }
                     self.advanceAutoScroll(after: result)
-                    onProgress(ScrollCaptureProgress(height: stitcher.height, lastResult: result, preview: preview, auto: self.autoStatus))
+                    onProgress(ScrollCaptureProgress(height: stitcher.height, width: stitcher.width, hasGaps: stitcher.hasGaps, lastResult: result, preview: preview, auto: self.autoStatus))
                     if result == .limitReached { break }
                 } catch {
                     guard let self, !Task.isCancelled else { break }
                     if let reason = self.watchdog.captureFailed() {
                         self.stopAuto(.paused(reason))
                         self.captureSuspended = true
-                        onProgress(ScrollCaptureProgress(height: stitcher.height, lastResult: .rejected,
+                        onProgress(ScrollCaptureProgress(height: stitcher.height, width: stitcher.width, hasGaps: stitcher.hasGaps, lastResult: .rejected,
                                                          preview: nil, auto: self.autoStatus))
                     }
                 }
@@ -130,7 +132,7 @@ final class ManualScrollCaptureService: ScrollCaptureService {
         switch result {
         case let .appended(rows):
             state.sinceCheckpoint += rows
-            frame = .appended
+            frame = rows > 0 ? .appended : .unchanged
         case .unchanged:
             frame = .unchanged
         case .rejected:
@@ -145,7 +147,7 @@ final class ManualScrollCaptureService: ScrollCaptureService {
         if let reason = watchdog.observe(frame) {
             // Try the opposite direction only once, and only before any content has been appended.
             if reason == .noMovement, !state.triedOtherDirection,
-               stitcher.height == configuration.regionPixelHeight {
+               !stitcher.hasExpanded {
                 state.triedOtherDirection = true
                 state.direction = -state.direction
                 watchdog.reset()
