@@ -205,3 +205,11 @@ Read `AGENTS.md`, this file, and `HANDOFF TO CLAUDE CODE.md` before modifying ca
 - Include the previously locally tested composition/free-scroll sources and synthetic harnesses, matching the installed universal app. Final application Sources match the tested checkout; source changes do not include the abandoned Mac 0.4.7 investigation.
 - Mac assets only; no Windows EXE is published without the original signing PC. Existing Windows updater ignores releases without a Windows EXE.
 - Audio playback coexistence with Meet remains user-hardware-dependent and is not claimed fixed by synthetic tests. Release includes the compatibility adjustment and single-track audio export verified with synthetic media.
+
+
+## 2026-12-22 Published macOS 0.4.9
+- Stable/latest release: https://github.com/xiah6415/shotscreen/releases/tag/v0.4.9 , target ddff1e3f8bff6b310323ba09bceab7f2e689819d, asset Glean-0.4.9.zip.
+- Universal arm64/x86_64 app matches the tested application sources; official version/build metadata updated before signing with the existing certificate. Archive expanded and accepted by production UpdateInstaller.verify against the official downloaded 0.4.5 baseline.
+- GitHub asset SHA-256 matches local verified zip: ef102dd35d6a8242200283c1a0e92c1610cdc8eff2a3cd045111c18058f19e7a.
+- After publication, production UpdateChecker.latestRelease plus UpdateInstaller.prepare successfully fetched public latest, downloaded, expanded and verified 0.4.9 using the official 0.4.5 baseline. No replacement/relaunch of the user's currently running test app during publication.
+- Other Macs can use Check for Updates immediately, or wait for automatic checks if enabled. This release contains no Windows installer. Release staging at /private/tmp/glean-release-0.4.9.
