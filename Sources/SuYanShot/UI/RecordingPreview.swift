@@ -3,7 +3,7 @@ import AVFoundation
 import SwiftUI
 
 /// Preview card for a finished recording, bottom-right like the screenshot card: first frame and duration;
-/// hover for Show in Finder / Copy file / Make GIF; drag it out as the .mp4 file.
+/// hover for Show in Finder / Copy file / Export GIF or animated WebP; drag it out as the .mp4 file.
 @MainActor
 final class RecordingPreviewController: NSObject {
     private var panel: NSPanel?
@@ -12,6 +12,7 @@ final class RecordingPreviewController: NSObject {
     private let cardWidth: CGFloat = 260
     private let margin: CGFloat = 16
     private let autoDismissDelay: TimeInterval = 10
+    private var exportSource: URL?
 
     func show(_ url: URL) {
         close()
@@ -30,7 +31,7 @@ final class RecordingPreviewController: NSObject {
             model: model, size: size,
             onReveal: { NSWorkspace.shared.activateFileViewerSelecting([url]) },
             onCopy: { [weak self] in self?.copy(url) },
-            onGIF: { [weak self] in self?.makeGIF(url) },
+            onExport: { [weak self] in self?.chooseExport(url) },
             onClose: { [weak self] in self?.close() },
             onHover: { [weak self] hovering in self?.hoverChanged(hovering) },
             onDragged: { [weak self] in self?.close() }))
@@ -65,16 +66,47 @@ final class RecordingPreviewController: NSObject {
         model.flash("已複製影片檔")
     }
 
-    private func makeGIF(_ url: URL) {
-        guard !model.isConverting else { return }
-        model.isConverting = true
+    private func chooseExport(_ url: URL) {
         dismissTimer?.invalidate()
+        exportSource = url
+        let menu = NSMenu()
+        for format in RecordingAnimationFormat.allCases {
+            let item = NSMenuItem(title: "匯出動畫 \(format.rawValue)…", action: #selector(exportSelected(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = format.rawValue
+            menu.addItem(item)
+        }
+        // AppKit keeps the menu alive even when the pointer leaves the hovering card.
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        exportSource = nil
+        if !model.isConverting { scheduleDismiss() }
+    }
+
+    @objc private func exportSelected(_ sender: NSMenuItem) {
+        guard let url = exportSource, let value = sender.representedObject as? String,
+              let format = RecordingAnimationFormat(rawValue: value) else { return }
+        exportAnimation(url, format: format)
+    }
+
+    private func exportAnimation(_ url: URL, format: RecordingAnimationFormat) {
+        guard !model.isConverting else { return }
+        dismissTimer?.invalidate()
+        let save = NSSavePanel()
+        save.allowedContentTypes = [format.contentType]
+        save.nameFieldStringValue = url.deletingPathExtension().lastPathComponent + "." + format.fileExtension
+        save.directoryURL = url.deletingLastPathComponent()
+        save.title = "匯出動畫 \(format.rawValue)"
+        save.message = "動畫不包含聲音；原始 MP4 會保留。"
+        NSApp.activate(ignoringOtherApps: true)
+        guard save.runModal() == .OK, let output = save.url else { scheduleDismiss(); return }
+        model.isConverting = true
+        model.convertingFormat = format.rawValue
         Task { @MainActor [model] in
             do {
-                let gif = try await GIFExporter.export(url)
+                let result = try await AnimatedRecordingExporter.export(url, to: output, format: format)
                 model.isConverting = false
-                model.flash("GIF 已存好")
-                NSWorkspace.shared.activateFileViewerSelecting([gif])
+                model.flash("\(format.rawValue) 已存好")
+                NSWorkspace.shared.activateFileViewerSelecting([result])
             } catch {
                 model.isConverting = false
                 NSAlert(error: error).runModal()
@@ -85,11 +117,11 @@ final class RecordingPreviewController: NSObject {
 
     private func hoverChanged(_ hovering: Bool) {
         withAnimation(.easeOut(duration: 0.12)) { model.isHovering = hovering }
-        if hovering { dismissTimer?.invalidate() } else if !model.isConverting { scheduleDismiss() }
+        if hovering { dismissTimer?.invalidate() } else if !model.isConverting && exportSource == nil { scheduleDismiss() }
     }
 
     private func scheduleDismiss() {
-        guard panel != nil else { return }
+        guard panel != nil, !model.isConverting, exportSource == nil else { return }
         dismissTimer?.invalidate()
         dismissTimer = Timer.scheduledTimer(withTimeInterval: autoDismissDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
@@ -103,6 +135,7 @@ private final class RecordingPreviewModel: ObservableObject {
     @Published var duration: Double = 0
     @Published var isHovering = false
     @Published var isConverting = false
+    @Published var convertingFormat = ""
     @Published var feedback: String?
 
     func reset(url: URL) {
@@ -127,7 +160,7 @@ private struct RecordingPreviewView: View {
     let size: NSSize
     let onReveal: () -> Void
     let onCopy: () -> Void
-    let onGIF: () -> Void
+    let onExport: () -> Void
     let onClose: () -> Void
     let onHover: (Bool) -> Void
     let onDragged: () -> Void
@@ -171,7 +204,7 @@ private struct RecordingPreviewView: View {
             if model.isConverting {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.small).tint(.white)
-                    Text("轉成 GIF 中…").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Text("轉成 \(model.convertingFormat) 中…").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 }
             } else if let feedback = model.feedback {
                 Label(feedback, systemImage: "checkmark.circle.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
@@ -179,7 +212,7 @@ private struct RecordingPreviewView: View {
                 HStack(spacing: 8) {
                     CardIconButton(symbol: "folder", help: "在 Finder 顯示", action: onReveal)
                     CardIconButton(symbol: "doc.on.doc", help: "複製影片檔", action: onCopy)
-                    CardIconButton(symbol: "photo.stack", help: "轉成 GIF", action: onGIF)
+                    CardIconButton(symbol: "square.and.arrow.up", help: "匯出 GIF 或動畫 WebP", action: onExport)
                 }
                 Button(action: onClose) {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)

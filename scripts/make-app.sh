@@ -34,6 +34,7 @@ APP="$ROOT/.build/app/$APP_NAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
+cp Resources/ThirdPartyNotices.txt "$APP/Contents/Resources/ThirdPartyNotices.txt"
 
 echo "→ Building app icon"
 ICONSET="$ROOT/.build/app/AppIcon.iconset"

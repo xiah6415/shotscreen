@@ -122,7 +122,7 @@ private struct SettingsView: View {
                     .disabled(!RecordingSettings.microphoneSupported)
                     .help(RecordingSettings.microphoneSupported ? "第一次會請你允許使用麥克風" : "需要 macOS 15 以上")
             }
-            Text("影片存成 MP4 放在桌面，錄完可以在預覽卡片上轉成 GIF。")
+            Text("影片存成 MP4 放在桌面，錄完可以在預覽卡片匯出 GIF 或動畫 WebP（不含聲音）。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
