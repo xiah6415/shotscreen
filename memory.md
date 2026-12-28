@@ -215,7 +215,12 @@ Read `AGENTS.md`, this file, and `HANDOFF TO CLAUDE CODE.md` before modifying ca
 - Other Macs can use Check for Updates immediately, or wait for automatic checks if enabled. This release contains no Windows installer. Release staging at /private/tmp/glean-release-0.4.9.
 
 
-## 2026-12-22 Annotation export actions stay visible (0.4.10)
+## 2026-12-28 Annotation export actions stay visible (0.4.10)
 - User requires Copy and Save remain visible when resizing the annotation window. They previously lived inside the horizontal tools ScrollView and could be scrolled/clipped out of view.
 - Move both actions to a fixed-width trailing HStack outside the tools ScrollView, with full icon/text labels and layout priority; tool selection/colors/OCR remain horizontally scrollable. Existing copy/save callbacks and canvas shortcuts are retained.
 - No capture, rendering or file-export behavior changed. Release builds validate compilation; no claim of manually dragging a real user annotation window.
+
+- 2026-12-28 final: offscreen rendering of the production editor View with synthetic state completed at widths 480, 860 and 1200; visually inspected 480/860 and both labeled export buttons remained fully visible. No user annotation/clipboard was read.
+- Synced workspace compilation hit file-read timeouts and timestamp churn. Final arm64/x86_64 release builds passed using immutable local snapshots of committed source 2691cfba34d9081eb080e65ffd0bc32372bb839a. Universal app signed with the existing certificate; strict all-architecture verification and official0.4.9 UpdateInstaller verification passed.
+- Published stable/latest https://github.com/xiah6415/shotscreen/releases/tag/v0.4.10 . Glean-0.4.10.zip SHA256 c3f1fdf40a47d56ffce0b02767c948ad07d5109a8300a25f32084d1a5c1d9faa matches GitHub digest. Production latest/download/unzip/signature verification against official0.4.9 passed after publication.
+- No visible annotation/recording/preview windows before installation. Backed up /private/tmp/Glean-before-0.4.10/Glean.app, installed /Applications/Glean.app0.4.10, verified signature and confirmed relaunch. Mac-only update.
