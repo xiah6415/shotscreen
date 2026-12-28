@@ -126,6 +126,7 @@ private struct AnnotationEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 HStack(spacing: 2) {
@@ -175,14 +176,28 @@ private struct AnnotationEditorView: View {
                         .transition(.opacity)
                 }
                 if state.tool == .recognizeText { recognizedTextControls }
-                ToolbarIcon(symbol: "doc.on.doc", isOn: false, help: state.tool == .recognizeText ? "複製圖片" : "複製到剪貼簿（⌘C）", action: onCopy)
-                ToolbarIcon(symbol: "square.and.arrow.down", isOn: false, help: "存到桌面（⌘S）", action: onSave)
             }
             .padding(.horizontal, 12)
             .frame(height: 48)
-            .background(.bar)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .clipped()
+
+            Divider().frame(height: 24)
+            // Export actions stay outside the scrolling tools, including during window resizing.
+            HStack(spacing: 8) {
+                Button(action: onCopy) { Label("複製", systemImage: "doc.on.doc") }
+                    .help("複製圖片到剪貼簿（⌘C）")
+                Button(action: onSave) { Label("儲存", systemImage: "square.and.arrow.down") }
+                    .help("存到桌面（⌘S）")
+            }
+            .buttonStyle(.bordered)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            .padding(.horizontal, 12)
             }
             .frame(height: 48)
+            .background(.bar)
 
             Divider()
             CanvasHost(canvas: canvas)

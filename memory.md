@@ -213,3 +213,9 @@ Read `AGENTS.md`, this file, and `HANDOFF TO CLAUDE CODE.md` before modifying ca
 - GitHub asset SHA-256 matches local verified zip: ef102dd35d6a8242200283c1a0e92c1610cdc8eff2a3cd045111c18058f19e7a.
 - After publication, production UpdateChecker.latestRelease plus UpdateInstaller.prepare successfully fetched public latest, downloaded, expanded and verified 0.4.9 using the official 0.4.5 baseline. No replacement/relaunch of the user's currently running test app during publication.
 - Other Macs can use Check for Updates immediately, or wait for automatic checks if enabled. This release contains no Windows installer. Release staging at /private/tmp/glean-release-0.4.9.
+
+
+## 2026-12-22 Annotation export actions stay visible (0.4.10)
+- User requires Copy and Save remain visible when resizing the annotation window. They previously lived inside the horizontal tools ScrollView and could be scrolled/clipped out of view.
+- Move both actions to a fixed-width trailing HStack outside the tools ScrollView, with full icon/text labels and layout priority; tool selection/colors/OCR remain horizontally scrollable. Existing copy/save callbacks and canvas shortcuts are retained.
+- No capture, rendering or file-export behavior changed. Release builds validate compilation; no claim of manually dragging a real user annotation window.
