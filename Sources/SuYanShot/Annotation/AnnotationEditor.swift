@@ -102,7 +102,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     private func copyImage() {
         guard let image = rendered() else { return }
-        ClipboardManager.copy(image)
+        guard ClipboardManager.copy(image) else { state.flash("複製失敗，請改用儲存"); return }
         state.flash("已複製")
     }
 

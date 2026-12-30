@@ -68,7 +68,7 @@ final class FloatingThumbnailController: NSObject {
 
     private func copy() {
         guard let image = captured?.image else { return }
-        ClipboardManager.copy(image)
+        guard ClipboardManager.copy(image) else { flash("複製失敗，請改用儲存"); return }
         flash("已複製")
     }
 

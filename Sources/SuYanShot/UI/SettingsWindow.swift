@@ -44,10 +44,12 @@ private struct SettingsView: View {
     @ObservedObject var recording: RecordingSettings
     @ObservedObject var updates: UpdateSettings
     let checkForUpdates: () -> Void
+    @AppStorage(ScreenshotCopyFormat.preferenceKey) private var screenshotCopyFormat = ScreenshotCopyFormat.image.rawValue
     @State private var confirmClear = false
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             Toggle("開機時自動啟動", isOn: Binding(get: { launchAtLogin }, set: { LaunchAtLogin.set($0); launchAtLogin = LaunchAtLogin.isEnabled }))
 
@@ -87,6 +89,15 @@ private struct SettingsView: View {
             Divider()
 
             Text("剪貼簿").font(.headline)
+            Picker("截圖複製格式", selection: $screenshotCopyFormat) {
+                ForEach(ScreenshotCopyFormat.allCases, id: \.self) { format in
+                    Text(format.title).tag(format.rawValue)
+                }
+            }
+            Text("套用到截圖、標註及預覽的複製。自適應可直接貼成 Finder 裡的 PNG 檔；部分程式可能優先當附件，可改用僅圖片。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Toggle("記錄複製過的文字、圖片和檔案", isOn: $clipboard.isEnabled)
             HStack {
                 Picker("最多保留", selection: $clipboard.limit) {
@@ -140,6 +151,8 @@ private struct SettingsView: View {
         }
         .padding(20)
         .frame(width: 460)
+        }
+        .frame(width: 460, height: min(760, (NSScreen.main?.visibleFrame.height ?? 900) - 100))
     }
 }
 

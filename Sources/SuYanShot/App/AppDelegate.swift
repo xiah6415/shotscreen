@@ -509,7 +509,7 @@ final class CaptureCoordinator {
     func openCaptureFolder() { NSWorkspace.shared.open(exporter.defaultDirectory) }
 
     private func finish(_ captured: CapturedImage) {
-        ClipboardManager.copy(captured.image)
+        if !ClipboardManager.copy(captured.image) { present(ClipboardManager.CopyError.failed) }
         CompletionSound.screenshot()
         thumbnail.show(captured)
     }

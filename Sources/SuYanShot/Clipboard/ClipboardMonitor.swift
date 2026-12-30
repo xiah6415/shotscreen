@@ -54,7 +54,8 @@ final class ClipboardMonitor {
         let sourceName = ownApp ? "拾光" : source?.localizedName
         let sourceID = ownApp ? Bundle.main.bundleIdentifier : source?.bundleIdentifier
 
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+        if !types.contains(ClipboardManager.adaptiveImageType),
+           let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             onCapture?(ClipboardSnapshot(kind: .file, fileURLs: urls, sourceAppName: sourceName, sourceBundleID: sourceID))
             return
         }
