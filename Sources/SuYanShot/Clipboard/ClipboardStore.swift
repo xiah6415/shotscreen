@@ -19,24 +19,56 @@ final class ClipboardStore: ObservableObject {
         }
     }
 
+    @Published var agentAccessEnabled: Bool {
+        didSet { userDefaults.set(agentAccessEnabled, forKey: Keys.agentEnabled); refreshAgentMemory() }
+    }
+    @Published var agentLimit: Int {
+        didSet { userDefaults.set(agentLimit, forKey: Keys.agentLimit); refreshAgentMemory() }
+    }
+    @Published private(set) var agentMemoryError: String?
+    let agentDirectory: URL
+    private let agentExporter: ClipboardAgentExporter
+    private var agentRevision = 0
+
     let directory: URL
     private let userDefaults: UserDefaults
     private let thumbnails = NSCache<NSUUID, NSImage>()
     private enum Keys {
         static let enabled = "clipboardEnabled"
         static let limit = "clipboardLimit"
+        static let agentEnabled = "clipboardAgentEnabled"
+        static let agentLimit = "clipboardAgentLimit"
     }
 
-    init(directory: URL? = nil, userDefaults: UserDefaults = .standard) {
+    init(directory: URL? = nil, userDefaults: UserDefaults = .standard, agentDirectory: URL? = nil) {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         self.directory = directory ?? base.appendingPathComponent("SuYanShot/Clipboard", isDirectory: true)
         self.userDefaults = userDefaults
+        // Injected test stores must never write the real user's agent projection.
+        self.agentDirectory = agentDirectory ?? (directory == nil ? ClipboardAgentPaths.directory : self.directory.appendingPathComponent("AgentClipboard", isDirectory: true))
+        agentExporter = ClipboardAgentExporter(directory: self.agentDirectory)
+        agentAccessEnabled = userDefaults.bool(forKey: Keys.agentEnabled)
+        agentLimit = userDefaults.object(forKey: Keys.agentLimit) as? Int ?? 200
         isEnabled = false
         limit = userDefaults.object(forKey: Keys.limit) as? Int ?? 200
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
         load()
         // New users decide in the welcome window; people who already have history keep recording.
         isEnabled = userDefaults.object(forKey: Keys.enabled) as? Bool ?? !items.isEmpty
+        refreshAgentMemory()
+    }
+
+    private func refreshAgentMemory() {
+        agentRevision += 1
+        let token = agentRevision
+        agentMemoryError = nil
+        agentExporter.update(items: items, tags: tags, sourceDirectory: directory,
+                             enabled: agentAccessEnabled, limit: agentLimit) { [weak self] error in
+            Task { @MainActor in
+                guard let self, self.agentRevision == token else { return }
+                self.agentMemoryError = error
+            }
+        }
     }
 
     // MARK: - Adding
@@ -190,11 +222,13 @@ final class ClipboardStore: ObservableObject {
     private func saveTags() {
         guard let data = try? JSONEncoder().encode(tags) else { return }
         try? data.write(to: tagsURL, options: .atomic)
+        refreshAgentMemory()
     }
 
     private func save() {
         guard let data = try? JSONEncoder().encode(items) else { return }
         try? data.write(to: indexURL, options: .atomic)
+        refreshAgentMemory()
     }
 
     private func trim() {

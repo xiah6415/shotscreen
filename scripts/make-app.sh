@@ -35,6 +35,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
 cp Resources/ThirdPartyNotices.txt "$APP/Contents/Resources/ThirdPartyNotices.txt"
+cp Resources/AgentClipboard.md "$APP/Contents/Resources/AgentClipboard.md"
 
 echo "→ Building app icon"
 ICONSET="$ROOT/.build/app/AppIcon.iconset"

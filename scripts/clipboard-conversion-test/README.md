@@ -1,7 +1,7 @@
 Run from the repository root (Command Line Tools are sufficient):
 
 ```sh
-swiftc -parse-as-library Sources/SuYanShot/Clipboard/ClipboardItem.swift Sources/SuYanShot/Clipboard/ClipboardStore.swift Sources/SuYanShot/Clipboard/ClipboardImage.swift Sources/SuYanShot/Clipboard/Paster.swift Sources/SuYanShot/Storage/ImageExporter.swift scripts/clipboard-conversion-test/main.swift -o /tmp/glean-conversion-test
+swiftc -parse-as-library Sources/SuYanShot/Clipboard/ClipboardItem.swift Sources/SuYanShot/Clipboard/ClipboardStore.swift Sources/SuYanShot/Clipboard/ClipboardAgentMemory.swift Sources/SuYanShot/Clipboard/ClipboardImage.swift Sources/SuYanShot/Clipboard/Paster.swift Sources/SuYanShot/Storage/ImageExporter.swift scripts/clipboard-conversion-test/main.swift -o /tmp/glean-conversion-test
 /tmp/glean-conversion-test
 ```
 

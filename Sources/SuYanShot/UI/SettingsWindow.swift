@@ -118,6 +118,27 @@ private struct SettingsView: View {
 
             Divider()
 
+            Text("AI 剪貼記憶").font(.headline)
+            Toggle("讓這台 Mac 的 AI agent 讀取剪貼記憶", isOn: $clipboard.agentAccessEnabled)
+            HStack {
+                Picker("可讀取最近", selection: $clipboard.agentLimit) {
+                    ForEach(ClipboardStore.limitOptions, id: \.self) { Text("\($0) 筆").tag($0) }
+                }
+                .frame(width: 200)
+                .disabled(!clipboard.agentAccessEnabled)
+                Spacer()
+                Button("使用說明") {
+                    if let url = Bundle.main.url(forResource: "AgentClipboard", withExtension: "md") { NSWorkspace.shared.open(url) }
+                }
+            }
+            Text("提供文字與圖片的本機唯讀副本，可搜尋文字、標籤與來源程式。關閉會移除副本，不影響原始歷史；圖片內容不會自動辨識成文字。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let error = clipboard.agentMemoryError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+
+            Divider()
+
             Text("錄影").font(.headline)
             HStack(spacing: 20) {
                 Picker("畫面更新率", selection: $recording.frameRate) {
